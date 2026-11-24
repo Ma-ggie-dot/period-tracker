@@ -42,6 +42,8 @@ function App() {
   const [month, setMonth] = useState(getInitialMonth)
   const [selectedDay, setSelectedDay] = useState(18)
   const [activeNav, setActiveNav] = useState('Today')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const [selectedSymptoms, setSelectedSymptoms] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('periodTrackerSymptoms') || '[]')
@@ -85,6 +87,25 @@ function App() {
     localStorage.setItem('periodTrackerSettings', JSON.stringify(settings))
   }
 
+  const knowledgeTopics = [
+    {
+      title: 'During your period',
+      text: 'Cramping is common as the uterus contracts. Rest, gentle movement, heat, hydration, and prescribed or pharmacist-approved pain relief may help.',
+    },
+    {
+      title: 'Know your fertile window',
+      text: 'Ovulation commonly happens near the middle of the cycle, but timing varies. Cycle apps estimate patterns and do not provide contraception.',
+    },
+    {
+      title: 'When to seek care',
+      text: 'Contact a healthcare professional for unusually heavy bleeding, severe pain, bleeding between periods, or symptoms that disrupt daily life.',
+    },
+  ]
+
+  const visibleTopics = knowledgeTopics.filter(topic =>
+    `${topic.title} ${topic.text}`.toLowerCase().includes(searchQuery.toLowerCase()),
+  )
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -118,7 +139,33 @@ function App() {
             <p className="eyebrow">FRIDAY, SEPTEMBER 18</p>
             <h1>Good morning, Maya</h1>
           </div>
-          <button className="avatar" aria-label="Open profile">M</button>
+          <div className="header-actions">
+            <div className={`search-wrap ${searchOpen ? 'open' : ''}`}>
+              {searchOpen && (
+                <input
+                  autoFocus
+                  value={searchQuery}
+                  onChange={event => setSearchQuery(event.target.value)}
+                  placeholder="Search health tips"
+                  aria-label="Search health tips"
+                />
+              )}
+              <button
+                className="search-button"
+                aria-label={searchOpen ? 'Close search' : 'Search health tips'}
+                onClick={() => {
+                  setSearchOpen(open => !open)
+                  if (searchOpen) setSearchQuery('')
+                }}
+              >
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.5"/>
+                  <path d="m16 16 4 4"/>
+                </svg>
+              </button>
+            </div>
+            <button className="avatar" aria-label="Open profile">M</button>
+          </div>
         </header>
 
         {activeNav === 'Today' ? (
@@ -198,6 +245,27 @@ function App() {
                     <span>{symptom.label}</span>
                   </button>
                 ))}
+              </div>
+            </section>
+
+            <section className="knowledge-card">
+              <div className="knowledge-heading">
+                <p className="eyebrow">FOR YOUR CYCLE</p>
+                <h2>Women’s health knowledge</h2>
+              </div>
+              <div className="knowledge-grid">
+                {visibleTopics.map(topic => (
+                  <article key={topic.title}>
+                    <span className="knowledge-icon" aria-hidden="true">✦</span>
+                    <div>
+                      <h3>{topic.title}</h3>
+                      <p>{topic.text}</p>
+                    </div>
+                  </article>
+                ))}
+                {visibleTopics.length === 0 && (
+                  <p className="no-results">No health topics match “{searchQuery}”. Try period, ovulation, or bleeding.</p>
+                )}
               </div>
             </section>
           </div>

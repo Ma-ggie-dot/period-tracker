@@ -104,6 +104,62 @@
   letter-spacing: -1.2px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.search-wrap {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  transition: 180ms ease;
+}
+
+.search-wrap.open {
+  width: min(280px, 38vw);
+  border-color: #e8e1e4;
+  background: #fff;
+  box-shadow: 0 7px 20px rgba(78, 55, 64, 0.06);
+}
+
+.search-wrap input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0 4px 0 16px;
+  color: #29242a;
+  font-size: 13px;
+}
+
+.search-wrap input::placeholder { color: #aaa3a9; }
+
+.search-button {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #817981;
+  cursor: pointer;
+  box-shadow: 0 5px 16px rgba(78, 55, 64, 0.05);
+}
+
+.search-wrap.open .search-button {
+  background: transparent;
+  box-shadow: none;
+}
+
 .avatar {
   width: 44px;
   height: 44px;
@@ -120,7 +176,7 @@
   margin: 0 auto;
   display: grid;
   grid-template-columns: 1.22fr 0.78fr;
-  grid-template-rows: 360px 180px;
+  grid-template-rows: 360px 180px auto;
   gap: 18px;
 }
 
@@ -368,6 +424,70 @@
   color: #b83d67;
 }
 
+.knowledge-card {
+  grid-column: 1 / -1;
+  padding: 24px 26px 26px;
+  border: 1px solid #ebe8e3;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff 62%, #fbf4f7 100%);
+}
+
+.knowledge-heading h2 {
+  margin: 0 0 16px;
+  color: #29242a;
+  font-family: Georgia, serif;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.knowledge-grid article {
+  min-width: 0;
+  display: flex;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid #eee8eb;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.knowledge-icon {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f4e6ec;
+  color: #b83d67;
+  font-size: 13px;
+}
+
+.knowledge-grid h3 {
+  margin: 0 0 5px;
+  color: #4b444d;
+  font-size: 12px;
+}
+
+.knowledge-grid p {
+  margin: 0;
+  color: #817981;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.knowledge-grid .no-results {
+  grid-column: 1 / -1;
+  padding: 12px;
+  text-align: center;
+  color: #817981;
+}
+
 .placeholder-card {
   max-width: 1120px;
   min-height: 540px;
@@ -395,6 +515,8 @@
   .main-content { padding-inline: 24px; }
   .dashboard { grid-template-columns: 1fr; grid-template-rows: 360px 310px 180px; }
   .symptoms-card { grid-column: auto; }
+  .knowledge-card { grid-column: auto; }
+  .knowledge-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 680px) {
@@ -423,6 +545,14 @@
   .main-content { padding: 24px 14px 92px; }
   .topbar { margin-bottom: 20px; }
   .topbar h1 { font-size: 28px; }
+  .header-actions { gap: 5px; }
+  .search-wrap.open {
+    position: absolute;
+    z-index: 20;
+    top: 76px;
+    right: 14px;
+    width: calc(100vw - 28px);
+  }
   .dashboard { grid-template-rows: auto auto auto; }
   .cycle-card { grid-template-columns: 1fr; padding: 18px; }
   .cycle-ring { width: 210px; }
