@@ -1,282 +1,1022 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  addDays,
+  daysBetween,
+  formatDate,
+  getCalendarDays,
+  getCycleInsights,
+  toDateKey,
+} from './dateUtils.js'
+import {
+  clearTrackerData,
+  DEFAULT_SETTINGS,
+  deleteDailyLog,
+  deletePeriod,
+  endPeriod,
+  loadTrackerData,
+  markPeriodStart,
+  saveDailyLog,
+  saveSettings,
+} from './storage.js'
 import './App.css'
 
-const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
-const symptoms = [
-  { id: 'flow', label: 'Flow', icon: 'drop' },
-  { id: 'pain', label: 'Pain', icon: 'bolt' },
-  { id: 'mood', label: 'Mood', icon: 'face' },
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const SYMPTOMS = [
+  'Cramps',
+  'Headache',
+  'Bloating',
+  'Fatigue',
+  'Backache',
+  'Tender breasts',
+  'Acne',
+  'Cravings',
+]
+const MOODS = ['Calm', 'Happy', 'Tired', 'Anxious', 'Irritable', 'Low', 'Energetic']
+const FLOW_OPTIONS = [
+  ['none', 'No flow'],
+  ['spotting', 'Spotting'],
+  ['light', 'Light'],
+  ['medium', 'Medium'],
+  ['heavy', 'Heavy'],
 ]
 
-function Icon({ name, size = 20 }) {
-  const paths = {
-    calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></>,
-    chart: <><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></>,
-    gear: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-2.6V20a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L7.6 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H6v-2.6h.4a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L7.6 8l1.8-1.8.1.1A1.7 1.7 0 0 0 11.4 6a1.7 1.7 0 0 0 1-1.6V4H15v.4A1.7 1.7 0 0 0 16 6a1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 8l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2V14H21a1.7 1.7 0 0 0-1.6 1Z"/></>,
-    drop: <path d="M12 3S6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-6-11-6-11Z"/>,
-    bolt: <path d="m13 2-8 12h7l-1 8 8-12h-7l1-8Z"/>,
-    face: <><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.5 2.1 2.2 3.5 2.2s2.5-.7 3.5-2.2M9 10h.01M15 10h.01"/></>,
-    plus: <path d="M12 5v14M5 12h14"/>,
-  }
+const HEALTH_TOPICS = [
+  {
+    category: 'Cycle basics',
+    title: 'How cycle timing works',
+    text: 'Cycle day one is the first day of menstrual bleeding. Cycle length is counted from that day to the day before the next period starts. Length and symptoms can vary from cycle to cycle.',
+  },
+  {
+    category: 'Cycle basics',
+    title: 'What to record',
+    text: 'Recording period start dates, flow, symptoms, mood, and notes can help you look back for patterns. A few cycles are more informative than a single month, but patterns still do not predict exactly what will happen next.',
+  },
+  {
+    category: 'Understanding your body',
+    title: 'Why symptoms can change',
+    text: 'People can notice different physical or emotional symptoms at different points in a cycle. Stress, sleep, medication, health conditions, and many other factors can also affect how you feel.',
+  },
+  {
+    category: 'Understanding your body',
+    title: 'Ovulation estimates',
+    text: 'Ovulation timing varies and cannot be confirmed by a calendar estimate alone. This tracker’s fertile-window dates are estimates based on past cycle starts, not a way to prevent pregnancy.',
+  },
+  {
+    category: 'Understanding your body',
+    title: 'Cycle variation',
+    text: 'Cycles do not always arrive on the same day. A change in pattern can have many causes. If a change concerns you or continues, a healthcare professional can help assess it in context.',
+  },
+  {
+    category: 'Care and support',
+    title: 'When to contact a clinician',
+    text: 'Consider seeking medical advice for very heavy bleeding, severe or worsening pain, bleeding between periods, fainting, or symptoms that interfere with daily activities.',
+  },
+  {
+    category: 'Privacy',
+    title: 'Your tracker data',
+    text: 'Cycle dates, notes, symptoms, and settings are stored in this browser on this device. They are not uploaded or synced. Other people with access to this browser profile may be able to see them.',
+  },
+]
 
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {paths[name]}
-    </svg>
-  )
+function greetingForTime(hour) {
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
 }
 
-function getInitialMonth() {
-  const saved = localStorage.getItem('periodTrackerSettings')
-  if (!saved) return new Date(2026, 8, 1)
-  try {
-    const settings = JSON.parse(saved)
-    return new Date(settings.year || 2026, settings.month || 8, 1)
-  } catch {
-    return new Date(2026, 8, 1)
-  }
+function isWithinRange(date, start, end) {
+  return Boolean(start && end && date >= start && date <= end)
 }
 
 function App() {
-  const [month, setMonth] = useState(getInitialMonth)
-  const [selectedDay, setSelectedDay] = useState(18)
   const [activeNav, setActiveNav] = useState('Today')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedSymptoms, setSelectedSymptoms] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('periodTrackerSymptoms') || '[]')
-    } catch {
-      return []
-    }
+  const [today] = useState(() => toDateKey(new Date()))
+  const [selectedDate, setSelectedDate] = useState(() => toDateKey(new Date()))
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
   })
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [search, setSearch] = useState('')
+  const [logEdits, setLogEdits] = useState({})
+  const [settingsEdits, setSettingsEdits] = useState(null)
+  const [greeting] = useState(() => greetingForTime(new Date().getHours()))
 
-  const days = useMemo(() => {
-    const year = month.getFullYear()
-    const monthIndex = month.getMonth()
-    const firstDay = new Date(year, monthIndex, 1)
-    const mondayOffset = (firstDay.getDay() + 6) % 7
-    const numberOfDays = new Date(year, monthIndex + 1, 0).getDate()
-    const previousMonthDays = new Date(year, monthIndex, 0).getDate()
+  useEffect(() => {
+    let active = true
+    loadTrackerData()
+      .then(result => {
+        if (active) {
+          setData(result)
+        }
+      })
+      .catch(loadError => {
+        if (active) setError(`Could not load your local tracker data: ${loadError.message}`)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
 
-    return Array.from({ length: 42 }, (_, index) => {
-      const inMonthIndex = index - mondayOffset
-      if (inMonthIndex < 0) return { day: previousMonthDays + inMonthIndex + 1, muted: true }
-      if (inMonthIndex >= numberOfDays) return { day: inMonthIndex - numberOfDays + 1, muted: true }
-      return { day: inMonthIndex + 1, muted: false }
-    })
-  }, [month])
+  const selectedLog = data?.logs.find(log => log.date === selectedDate)
+  const logDraft = logEdits[selectedDate] || {
+    flow: selectedLog?.flow || 'none',
+    mood: selectedLog?.mood || '',
+    symptoms: selectedLog?.symptoms || [],
+    note: selectedLog?.note || '',
+  }
+  const settingsDraft = settingsEdits || data?.settings || DEFAULT_SETTINGS
 
-  const monthLabel = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const insights = useMemo(
+    () => data ? getCycleInsights(data.periods, data.settings, today) : null,
+    [data, today],
+  )
+
+  async function performAction(action, successMessage) {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+      const refreshedData = await loadTrackerData()
+      setData(refreshedData)
+      setNotice(successMessage)
+      return true
+    } catch (actionError) {
+      setError(actionError.message || 'The change could not be saved.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function changeMonth(delta) {
-    setMonth(current => new Date(current.getFullYear(), current.getMonth() + delta, 1))
+    setVisibleMonth(current => new Date(current.getFullYear(), current.getMonth() + delta, 1))
   }
 
-  function toggleSymptom(id) {
-    setSelectedSymptoms(current => {
-      const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id]
-      localStorage.setItem('periodTrackerSymptoms', JSON.stringify(next))
-      return next
+  function selectCalendarDate(date) {
+    setSelectedDate(date)
+    const selected = new Date(`${date}T00:00:00`)
+    setVisibleMonth(new Date(selected.getFullYear(), selected.getMonth(), 1))
+  }
+
+  function updateLog(field, value) {
+    setLogEdits(current => {
+      const currentDraft = current[selectedDate] || {
+        flow: selectedLog?.flow || 'none',
+        mood: selectedLog?.mood || '',
+        symptoms: selectedLog?.symptoms || [],
+        note: selectedLog?.note || '',
+      }
+      return { ...current, [selectedDate]: { ...currentDraft, [field]: value } }
     })
   }
 
-  function logPeriod() {
-    const settings = { year: month.getFullYear(), month: month.getMonth(), day: selectedDay }
-    localStorage.setItem('periodTrackerSettings', JSON.stringify(settings))
+  function toggleSymptom(symptom) {
+    setLogEdits(current => {
+      const currentDraft = current[selectedDate] || {
+        flow: selectedLog?.flow || 'none',
+        mood: selectedLog?.mood || '',
+        symptoms: selectedLog?.symptoms || [],
+        note: selectedLog?.note || '',
+      }
+      return {
+        ...current,
+        [selectedDate]: {
+          ...currentDraft,
+          symptoms: currentDraft.symptoms.includes(symptom)
+            ? currentDraft.symptoms.filter(item => item !== symptom)
+            : [...currentDraft.symptoms, symptom],
+        },
+      }
+    })
   }
 
-  const knowledgeTopics = [
-    {
-      title: 'During your period',
-      text: 'Cramping is common as the uterus contracts. Rest, gentle movement, heat, hydration, and prescribed or pharmacist-approved pain relief may help.',
-    },
-    {
-      title: 'Know your fertile window',
-      text: 'Ovulation commonly happens near the middle of the cycle, but timing varies. Cycle apps estimate patterns and do not provide contraception.',
-    },
-    {
-      title: 'When to seek care',
-      text: 'Contact a healthcare professional for unusually heavy bleeding, severe pain, bleeding between periods, or symptoms that disrupt daily life.',
-    },
-  ]
+  async function saveLog() {
+    const saved = await performAction(
+      () => saveDailyLog({ ...logDraft, date: selectedDate }),
+      `Saved check-in for ${formatDate(selectedDate)}.`,
+    )
+    if (saved) {
+      setLogEdits(current => {
+        const next = { ...current }
+        delete next[selectedDate]
+        return next
+      })
+    }
+  }
 
-  const visibleTopics = knowledgeTopics.filter(topic =>
-    `${topic.title} ${topic.text}`.toLowerCase().includes(searchQuery.toLowerCase()),
-  )
+  async function clearLog() {
+    await performAction(
+      () => deleteDailyLog(selectedDate),
+      `Removed check-in for ${formatDate(selectedDate)}.`,
+    )
+  }
+
+  async function saveCycleSettings(event) {
+    event.preventDefault()
+    const cycleLength = Number(settingsDraft.cycleLength)
+    const periodLength = Number(settingsDraft.periodLength)
+    const reminderDaysBefore = Number(settingsDraft.reminderDaysBefore)
+    if (!Number.isInteger(cycleLength) || cycleLength < 15 || cycleLength > 60) {
+      setError('Cycle length must be a whole number from 15 to 60 days.')
+      return
+    }
+    if (!Number.isInteger(periodLength) || periodLength < 1 || periodLength > 15) {
+      setError('Period length must be a whole number from 1 to 15 days.')
+      return
+    }
+    if (!Number.isInteger(reminderDaysBefore) || reminderDaysBefore < 0 || reminderDaysBefore > 7) {
+      setError('Reminder lead time must be between 0 and 7 days.')
+      return
+    }
+    const saved = await performAction(
+      () => saveSettings({
+        ...settingsDraft,
+        cycleLength,
+        periodLength,
+        reminderDaysBefore,
+      }),
+      'Settings saved on this device.',
+    )
+    if (saved) setSettingsEdits(null)
+  }
+
+  async function toggleReminders(enabled) {
+    if (enabled) {
+      if (!('Notification' in window)) {
+        setError('This browser does not support notifications.')
+        return
+      }
+      try {
+        const permission = await Notification.requestPermission()
+        if (permission !== 'granted') {
+          setError('Allow notifications in your browser to turn on reminders.')
+          return
+        }
+      } catch (permissionError) {
+        setError(`Could not enable notifications: ${permissionError.message}`)
+        return
+      }
+    }
+    const nextSettings = { ...settingsDraft, reminderEnabled: enabled }
+    setSettingsEdits(nextSettings)
+    const saved = await performAction(
+      () => saveSettings(nextSettings),
+      enabled ? 'Browser reminders are enabled.' : 'Browser reminders are turned off.',
+    )
+    if (saved) setSettingsEdits(null)
+  }
+
+  useEffect(() => {
+    if (!data?.settings.reminderEnabled || !insights?.nextPeriodStart) return undefined
+    if (!('Notification' in window) || Notification.permission !== 'granted') return undefined
+
+    let checking = false
+    async function checkReminder() {
+      if (checking) return
+      const settings = data.settings
+      const currentDate = toDateKey(new Date())
+      const daysUntilPeriod = daysBetween(currentDate, insights.nextPeriodStart)
+      const [hour, minute] = settings.reminderTime.split(':').map(Number)
+      const now = new Date()
+      const reminderTimePassed = now.getHours() * 60 + now.getMinutes() >= hour * 60 + minute
+
+      if (
+        daysUntilPeriod < 0
+        || daysUntilPeriod > settings.reminderDaysBefore
+        || !reminderTimePassed
+        || settings.lastReminderDate === currentDate
+      ) return
+
+      checking = true
+      try {
+        new Notification('Period tracker reminder', {
+          body: `Your next period is estimated around ${formatDate(insights.nextPeriodStart)}. This is only an estimate.`,
+        })
+        const nextSettings = { ...settings, lastReminderDate: currentDate }
+        await saveSettings(nextSettings)
+        setData(current => current ? { ...current, settings: nextSettings } : current)
+      } catch (reminderError) {
+        setError(`Could not show a reminder: ${reminderError.message}`)
+      } finally {
+        checking = false
+      }
+    }
+
+    checkReminder()
+    const interval = window.setInterval(checkReminder, 60_000)
+    window.addEventListener('focus', checkReminder)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', checkReminder)
+    }
+  }, [data, insights])
+
+  function exportData() {
+    if (!data) return
+    const blob = new Blob([JSON.stringify({
+      exportedAt: new Date().toISOString(),
+      settings: data.settings,
+      periods: data.periods,
+      dailyLogs: data.logs,
+    }, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `period-tracker-${today}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    setNotice('Your data export was downloaded.')
+  }
+
+  async function eraseData() {
+    if (!window.confirm('Delete all periods, daily logs, and settings from this browser? This cannot be undone.')) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await clearTrackerData()
+      const emptyData = {
+        settings: { ...DEFAULT_SETTINGS },
+        periods: [],
+        logs: [],
+      }
+      setData(emptyData)
+      setSettingsEdits(null)
+      setLogEdits({})
+      setNotice('All tracker data was deleted from this browser.')
+    } catch (deleteError) {
+      setError(deleteError.message || 'Your data could not be deleted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removePeriod(startDate) {
+    await performAction(
+      () => deletePeriod(startDate),
+      `Removed the period starting ${formatDate(startDate)}.`,
+    )
+  }
+
+  const pageTitles = {
+    Today: 'Your daily check-in',
+    Calendar: 'Your cycle calendar',
+    Insights: 'Your cycle insights',
+    Learn: 'Cycle health guide',
+    Settings: 'Your tracker settings',
+  }
+  function openToday() {
+    setSelectedDate(today)
+    const date = new Date(`${today}T00:00:00`)
+    setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1))
+    setActiveNav('Today')
+  }
+
+  function updateSettingsDraft(update) {
+    setSettingsEdits(current => {
+      const currentDraft = current || data.settings
+      return typeof update === 'function' ? update(currentDraft) : update
+    })
+  }
+
+  if (loading) {
+    return <main className="loading-screen" aria-live="polite">Opening your private tracker…</main>
+  }
+
+  if (!data) {
+    return (
+      <main className="loading-screen">
+        <h1>Your tracker could not open</h1>
+        <p>{error}</p>
+        <p>Your health information has not been uploaded anywhere.</p>
+      </main>
+    )
+  }
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand" aria-label="Flo period tracker">
-          <span className="brand-mark">F</span>
-          <span>flo</span>
-        </div>
-
-        <nav className="main-nav" aria-label="Primary navigation">
+        <button className="brand" type="button" onClick={openToday} aria-label="Cycle Care home">
+          <span className="brand-mark">C</span>
+          <span>cycle care</span>
+        </button>
+        <p className="sidebar-caption">YOUR PRIVATE CYCLE SPACE</p>
+        <nav className="main-nav" aria-label="Main navigation">
           {[
-            ['Today', 'drop'],
-            ['Calendar', 'calendar'],
-            ['Insights', 'chart'],
+            ['Today', '◷'],
+            ['Calendar', '▦'],
+            ['Insights', '⌁'],
+            ['Learn', '✳'],
+            ['Settings', '⚙'],
           ].map(([label, icon]) => (
-            <button key={label} className={activeNav === label ? 'active' : ''} onClick={() => setActiveNav(label)}>
-              <Icon name={icon} />
+            <button
+              key={label}
+              className={activeNav === label ? 'active' : ''}
+              aria-current={activeNav === label ? 'page' : undefined}
+              onClick={() => {
+                if (label === 'Today') openToday()
+                else setActiveNav(label)
+              }}
+            >
+              <span className="nav-icon" aria-hidden="true">{icon}</span>
               <span>{label}</span>
             </button>
           ))}
         </nav>
-
-        <button className="settings-link" onClick={() => setActiveNav('Settings')}>
-          <Icon name="gear" />
-          <span>Settings</span>
-        </button>
+        <div className="sidebar-bottom">
+          <div className="privacy-chip"><span aria-hidden="true">●</span> Stored on this device</div>
+        </div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
           <div>
-            <p className="eyebrow">FRIDAY, SEPTEMBER 18</p>
-            <h1>Good morning, Maya</h1>
+            <p className="eyebrow">{formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()}</p>
+            <h1>{activeNav === 'Today' ? `${greeting}` : pageTitles[activeNav]}</h1>
           </div>
-          <div className="header-actions">
-            <div className={`search-wrap ${searchOpen ? 'open' : ''}`}>
-              {searchOpen && (
-                <input
-                  autoFocus
-                  value={searchQuery}
-                  onChange={event => setSearchQuery(event.target.value)}
-                  placeholder="Search health tips"
-                  aria-label="Search health tips"
-                />
-              )}
-              <button
-                className="search-button"
-                aria-label={searchOpen ? 'Close search' : 'Search health tips'}
-                onClick={() => {
-                  setSearchOpen(open => !open)
-                  if (searchOpen) setSearchQuery('')
-                }}
-              >
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <circle cx="11" cy="11" r="6.5"/>
-                  <path d="m16 16 4 4"/>
-                </svg>
-              </button>
-            </div>
-            <button className="avatar" aria-label="Open profile">M</button>
-          </div>
+          <button className="date-pill" onClick={() => setActiveNav('Calendar')}>
+            <span aria-hidden="true">▦</span> {formatDate(today, { month: 'short', day: 'numeric' })}
+          </button>
         </header>
 
-        {activeNav === 'Today' ? (
-          <div className="dashboard">
-            <section className="cycle-card">
-              <div className="cycle-ring">
-                <svg viewBox="0 0 220 220" aria-hidden="true">
-                  <circle className="ring-track" cx="110" cy="110" r="92"/>
-                  <circle className="ring-progress" cx="110" cy="110" r="92"/>
-                </svg>
-                <div className="ring-content">
-                  <span>Day</span>
-                  <strong>18</strong>
-                  <small>of cycle</small>
-                </div>
-              </div>
-              <div className="cycle-info">
-                <span className="status-pill">OVULATION WINDOW</span>
-                <h2>Peak fertility in 2 days</h2>
-                <p>You're in your most fertile phase. Your next period is estimated for October 2.</p>
-                <button className="primary-button" onClick={logPeriod}>
-                  <Icon name="plus" size={18} />
-                  Log period
-                </button>
-              </div>
-            </section>
-
-            <section className="calendar-card">
-              <div className="card-heading">
-                <h2>{monthLabel}</h2>
-                <div className="month-controls">
-                  <button onClick={() => changeMonth(-1)} aria-label="Previous month">‹</button>
-                  <button onClick={() => changeMonth(1)} aria-label="Next month">›</button>
-                </div>
-              </div>
-              <div className="weekdays">
-                {weekdays.map(day => <span key={day}>{day}</span>)}
-              </div>
-              <div className="calendar-grid">
-                {days.map((date, index) => (
-                  <button
-                    key={`${date.day}-${index}`}
-                    className={[
-                      date.muted ? 'muted' : '',
-                      !date.muted && date.day === selectedDay ? 'selected' : '',
-                      !date.muted && date.day >= 16 && date.day <= 20 ? 'fertile' : '',
-                    ].join(' ').trim()}
-                    onClick={() => !date.muted && setSelectedDay(date.day)}
-                    disabled={date.muted}
-                  >
-                    {date.day}
-                  </button>
-                ))}
-              </div>
-              <div className="calendar-legend">
-                <span><i className="legend-period"></i>Period</span>
-                <span><i className="legend-fertile"></i>Fertile</span>
-                <span><i className="legend-ovulation"></i>Ovulation</span>
-              </div>
-            </section>
-
-            <section className="symptoms-card">
-              <div className="card-heading">
-                <div>
-                  <p className="eyebrow">DAILY CHECK-IN</p>
-                  <h2>How are you feeling?</h2>
-                </div>
-              </div>
-              <div className="symptom-grid">
-                {symptoms.map(symptom => (
-                  <button
-                    key={symptom.id}
-                    className={selectedSymptoms.includes(symptom.id) ? 'selected' : ''}
-                    onClick={() => toggleSymptom(symptom.id)}
-                  >
-                    <Icon name={symptom.icon} size={22} />
-                    <span>{symptom.label}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <section className="knowledge-card">
-              <div className="knowledge-heading">
-                <p className="eyebrow">FOR YOUR CYCLE</p>
-                <h2>Women’s health knowledge</h2>
-              </div>
-              <div className="knowledge-grid">
-                {visibleTopics.map(topic => (
-                  <article key={topic.title}>
-                    <span className="knowledge-icon" aria-hidden="true">✦</span>
-                    <div>
-                      <h3>{topic.title}</h3>
-                      <p>{topic.text}</p>
-                    </div>
-                  </article>
-                ))}
-                {visibleTopics.length === 0 && (
-                  <p className="no-results">No health topics match “{searchQuery}”. Try period, ovulation, or bleeding.</p>
-                )}
-              </div>
-            </section>
+        {(error || notice) && (
+          <div className={`feedback ${error ? 'feedback-error' : 'feedback-success'}`} role={error ? 'alert' : 'status'}>
+            <span>{error || notice}</span>
+            <button aria-label="Dismiss message" onClick={() => { setError(''); setNotice('') }}>×</button>
           </div>
-        ) : (
-          <section className="placeholder-card">
-            <p className="eyebrow">{activeNav.toUpperCase()}</p>
-            <h2>{activeNav} view</h2>
-            <p>Your {activeNav.toLowerCase()} tools will live here.</p>
-          </section>
+        )}
+
+        {activeNav === 'Today' && (
+          <TodayPage
+            today={today}
+            data={data}
+            insights={insights}
+            logDraft={logDraft}
+            busy={busy}
+            onOpenCalendar={() => setActiveNav('Calendar')}
+            onUpdateLog={updateLog}
+            onToggleSymptom={toggleSymptom}
+            onSaveLog={saveLog}
+            onClearLog={clearLog}
+          />
+        )}
+
+        {activeNav === 'Calendar' && (
+          <CalendarPage
+            today={today}
+            data={data}
+            insights={insights}
+            visibleMonth={visibleMonth}
+            selectedDate={selectedDate}
+            logDraft={logDraft}
+            busy={busy}
+            onChangeMonth={changeMonth}
+            onSelectDate={selectCalendarDate}
+            onStartPeriod={() => performAction(
+              () => markPeriodStart(selectedDate),
+              `Period started on ${formatDate(selectedDate)}.`,
+            )}
+            onEndPeriod={() => performAction(
+              () => endPeriod(selectedDate),
+              `Period ended on ${formatDate(selectedDate)}.`,
+            )}
+            onUpdateLog={updateLog}
+            onToggleSymptom={toggleSymptom}
+            onSaveLog={saveLog}
+            onClearLog={clearLog}
+          />
+        )}
+
+        {activeNav === 'Insights' && (
+          <InsightsPage data={data} insights={insights} today={today} onRemovePeriod={removePeriod} busy={busy} />
+        )}
+
+        {activeNav === 'Learn' && (
+          <LearnPage search={search} onSearch={setSearch} />
+        )}
+
+        {activeNav === 'Settings' && (
+          <SettingsPage
+            data={data}
+            settingsDraft={settingsDraft}
+            busy={busy}
+            onUpdateSettings={updateSettingsDraft}
+            onSaveSettings={saveCycleSettings}
+            onToggleReminders={toggleReminders}
+            onExport={exportData}
+            onErase={eraseData}
+          />
         )}
       </main>
+    </div>
+  )
+}
+
+function CycleSummary({ insights, settings, today, onOpenCalendar }) {
+  const daysUntilPeriod = insights.nextPeriodStart ? daysBetween(today, insights.nextPeriodStart) : null
+  const cycleProgress = insights.cycleDay ? Math.min(100, (insights.cycleDay / insights.cycleLength) * 100) : 0
+
+  return (
+    <section className="cycle-summary card">
+      <div className="cycle-summary-main">
+        <div className="cycle-ring" style={{ '--cycle-progress': `${cycleProgress}%` }}>
+          <span className="cycle-ring-label">{insights.cycleDay ? `Day ${insights.cycleDay}` : 'Start here'}</span>
+          <strong>{insights.cycleDay || '—'}</strong>
+          <small>{insights.cycleDay ? `of ${insights.cycleLength}` : 'Log a period'}</small>
+        </div>
+        <div className="cycle-copy">
+          <p className="eyebrow">CYCLE OVERVIEW</p>
+          <h2>{insights.nextPeriodStart ? `Next period around ${formatDate(insights.nextPeriodStart, { month: 'short', day: 'numeric' })}` : 'Build your cycle history'}</h2>
+          <p>
+            {daysUntilPeriod === null
+              ? 'Add your most recent period start to begin personal estimates.'
+              : `About ${daysUntilPeriod} ${daysUntilPeriod === 1 ? 'day' : 'days'} away, based on the dates you logged.`}
+          </p>
+          <button className="button button-primary" onClick={onOpenCalendar}>Open cycle calendar <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <div className="cycle-summary-stats">
+        <div><span>Typical cycle</span><strong>{insights.averageCycleLength || settings.cycleLength} days</strong></div>
+        <div><span>Period length</span><strong>{settings.periodLength} days</strong></div>
+        <div><span>Last logged start</span><strong>{insights.lastPeriodStart ? formatDate(insights.lastPeriodStart, { month: 'short', day: 'numeric' }) : 'Not yet'}</strong></div>
+      </div>
+      <p className="small-note">Cycle and ovulation dates are estimates, not medical advice or contraception.</p>
+    </section>
+  )
+}
+
+function TodayPage({
+  today,
+  data,
+  insights,
+  logDraft,
+  busy,
+  onOpenCalendar,
+  onUpdateLog,
+  onToggleSymptom,
+  onSaveLog,
+  onClearLog,
+}) {
+  const todayLog = data.logs.find(log => log.date === today)
+  const nextEvent = insights.nextPeriodStart
+    ? `Estimated next period: ${formatDate(insights.nextPeriodStart)}`
+    : 'Log your last period start to see estimates.'
+
+  return (
+    <div className="page-stack">
+      <div className="today-grid">
+        <CycleSummary insights={insights} settings={data.settings} today={today} onOpenCalendar={onOpenCalendar} />
+        <section className="next-card card">
+          <div className="card-icon" aria-hidden="true">✦</div>
+          <p className="eyebrow">UP NEXT</p>
+          <h2>{nextEvent}</h2>
+          {insights.ovulationDate && (
+            <p>Calendar estimate for ovulation: <strong>{formatDate(insights.ovulationDate)}</strong></p>
+          )}
+          {insights.fertileWindowStart && (
+            <p>Estimated fertile window: {formatDate(insights.fertileWindowStart, { month: 'short', day: 'numeric' })}–{formatDate(insights.fertileWindowEnd, { month: 'short', day: 'numeric' })}</p>
+          )}
+          <p className="small-note">Timing varies. Estimates should not be used to avoid pregnancy.</p>
+        </section>
+      </div>
+
+      <DailyLog
+        date={today}
+        log={logDraft}
+        saved={Boolean(todayLog)}
+        busy={busy}
+        onUpdate={onUpdateLog}
+        onToggleSymptom={onToggleSymptom}
+        onSave={onSaveLog}
+        onClear={onClearLog}
+      />
+
+      <section className="info-banner">
+        <span className="info-mark" aria-hidden="true">i</span>
+        <div>
+          <strong>Private by design</strong>
+          <p>Your cycle dates and notes stay in this browser on this device. No account or cloud sync is set up.</p>
+        </div>
+        <button className="text-button" onClick={onOpenCalendar}>View calendar <span aria-hidden="true">→</span></button>
+      </section>
+    </div>
+  )
+}
+
+function CalendarPage({
+  today,
+  data,
+  insights,
+  visibleMonth,
+  selectedDate,
+  logDraft,
+  busy,
+  onChangeMonth,
+  onSelectDate,
+  onStartPeriod,
+  onEndPeriod,
+  onUpdateLog,
+  onToggleSymptom,
+  onSaveLog,
+  onClearLog,
+}) {
+  const monthDays = getCalendarDays(visibleMonth.getFullYear(), visibleMonth.getMonth())
+  const monthLabel = visibleMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const selectedPeriod = data.periods.find(period => period.startDate === selectedDate)
+  const openPeriod = data.periods
+    .filter(period => !period.endDate && period.startDate <= today)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate))[0]
+  const selectedLog = data.logs.find(log => log.date === selectedDate)
+  const selectedDateHasPeriod = data.periods.some(period => {
+    const end = period.endDate || period.startDate
+    return isWithinRange(selectedDate, period.startDate, end)
+  })
+  const canStartPeriod = selectedDate <= today && !openPeriod && !selectedDateHasPeriod
+  const canEndPeriod = Boolean(openPeriod && selectedDate >= openPeriod.startDate && selectedDate <= today)
+  const predictedPeriodDays = new Set(
+    insights.nextPeriodStart
+      ? Array.from({ length: data.settings.periodLength }, (_, index) => addDays(insights.nextPeriodStart, index))
+      : [],
+  )
+
+  return (
+    <div className="page-stack">
+      <div className="calendar-layout">
+        <section className="calendar-panel card">
+          <div className="calendar-heading">
+            <div>
+              <p className="eyebrow">CYCLE PLANNER</p>
+              <h2>{monthLabel}</h2>
+            </div>
+            <div className="month-controls">
+              <button onClick={() => onChangeMonth(-1)} aria-label="Previous month">‹</button>
+              <button onClick={() => onChangeMonth(1)} aria-label="Next month">›</button>
+            </div>
+          </div>
+          <div className="weekdays">
+            {WEEKDAYS.map(day => <span key={day}>{day}</span>)}
+          </div>
+          <div className="calendar-grid">
+            {monthDays.map(({ date, inMonth }) => {
+              const isActualPeriod = data.periods.some(period => isWithinRange(date, period.startDate, period.endDate || period.startDate))
+              const log = data.logs.find(item => item.date === date)
+              const hasFlowLog = Boolean(log && log.flow !== 'none')
+              const isPredicted = !isActualPeriod && predictedPeriodDays.has(date)
+              const isFertile = isWithinRange(date, insights.fertileWindowStart, insights.fertileWindowEnd)
+              const isOvulation = date === insights.ovulationDate
+              const classes = [
+                'calendar-day',
+                !inMonth && 'outside-month',
+                date === selectedDate && 'selected',
+                date === today && 'today',
+                (isActualPeriod || hasFlowLog) && 'actual-period',
+                isPredicted && 'predicted-period',
+                isFertile && 'fertile-day',
+                isOvulation && 'ovulation-day',
+              ].filter(Boolean).join(' ')
+
+              return (
+                <button
+                  type="button"
+                  key={date}
+                  className={classes}
+                  onClick={() => onSelectDate(date)}
+                  aria-label={`${formatDate(date)}${isActualPeriod || hasFlowLog ? ', period logged' : ''}${isPredicted ? ', predicted period' : ''}${isFertile ? ', estimated fertile window' : ''}`}
+                  aria-pressed={date === selectedDate}
+                >
+                  <span>{Number(date.slice(-2))}</span>
+                  {(isActualPeriod || hasFlowLog || isPredicted || isFertile || isOvulation) && (
+                    <i className="day-indicator" aria-hidden="true" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          <div className="calendar-legend">
+            <span><i className="legend-dot actual" />Logged period</span>
+            <span><i className="legend-dot predicted" />Estimate</span>
+            <span><i className="legend-dot fertile" />Fertile window</span>
+            <span><i className="legend-dot ovulation" />Ovulation estimate</span>
+          </div>
+          <p className="small-note">Estimates are based on your recorded dates and settings. They can be inaccurate, especially when cycles vary.</p>
+        </section>
+
+        <div className="selected-date-panel">
+          <section className="selected-date-card card">
+            <p className="eyebrow">SELECTED DAY</p>
+            <h2>{formatDate(selectedDate)}</h2>
+            <p>{selectedDate === today ? 'Today' : `${daysBetween(today, selectedDate) > 0 ? 'In' : ''} ${Math.abs(daysBetween(today, selectedDate))} ${Math.abs(daysBetween(today, selectedDate)) === 1 ? 'day' : 'days'} ${daysBetween(today, selectedDate) < 0 ? 'ago' : ''}`}</p>
+            {selectedPeriod && (
+              <p className="saved-period">
+                Period started {formatDate(selectedPeriod.startDate)}
+                {selectedPeriod.endDate ? ` and ended ${formatDate(selectedPeriod.endDate)}` : ' · ongoing'}
+              </p>
+            )}
+            <div className="period-actions">
+              {canStartPeriod && <button className="button button-primary" disabled={busy} onClick={onStartPeriod}>Log period start</button>}
+              {canEndPeriod && <button className="button button-secondary" disabled={busy} onClick={onEndPeriod}>End period on this day</button>}
+              {!canStartPeriod && !canEndPeriod && !selectedPeriod && (
+                <p className="small-note">Select today or a past day to log a period.</p>
+              )}
+            </div>
+          </section>
+          {selectedDate <= today ? (
+            <DailyLog
+              date={selectedDate}
+              log={logDraft}
+              saved={Boolean(selectedLog)}
+              busy={busy}
+              onUpdate={onUpdateLog}
+              onToggleSymptom={onToggleSymptom}
+              onSave={onSaveLog}
+              onClear={onClearLog}
+            />
+          ) : (
+            <section className="future-date-note card">
+              <p className="eyebrow">FUTURE DAY</p>
+              <h2>Estimates only</h2>
+              <p>You can view cycle estimates for this date, but daily check-ins are for today or past dates.</p>
+            </section>
+          )}
+        </div>
+      </div>
+
+      <section className="card recent-periods">
+        <div className="section-heading">
+          <div><p className="eyebrow">YOUR HISTORY</p><h2>Period starts</h2></div>
+          <span>{data.periods.length} logged</span>
+        </div>
+        {data.periods.length ? (
+          <ul className="period-list">
+            {[...data.periods].reverse().slice(0, 6).map(period => (
+              <li key={period.startDate}>
+                <span className="period-list-icon" aria-hidden="true">●</span>
+                <span>{formatDate(period.startDate)}</span>
+                <span className="period-list-meta">{period.endDate ? `Ended ${formatDate(period.endDate, { month: 'short', day: 'numeric' })}` : 'Ongoing'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="empty-copy">Your period history will appear here after you log a start date.</p>}
+      </section>
+    </div>
+  )
+}
+
+function DailyLog({ date, log, saved, busy, onUpdate, onToggleSymptom, onSave, onClear }) {
+  return (
+    <section className="daily-log card">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">DAILY CHECK-IN</p>
+          <h2>{formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+        </div>
+        <span className={`save-status ${saved ? 'is-saved' : ''}`}>{saved ? 'Saved on this device' : 'Not saved yet'}</span>
+      </div>
+
+      <label className="field-label" htmlFor="flow">Flow</label>
+      <select id="flow" value={log.flow} onChange={event => onUpdate('flow', event.target.value)}>
+        {FLOW_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+
+      <fieldset className="checkin-fieldset">
+        <legend className="field-label">Symptoms</legend>
+        <div className="choice-grid">
+          {SYMPTOMS.map(symptom => (
+            <label key={symptom} className={`choice-chip ${log.symptoms.includes(symptom) ? 'checked' : ''}`}>
+              <input
+                type="checkbox"
+                checked={log.symptoms.includes(symptom)}
+                onChange={() => onToggleSymptom(symptom)}
+              />
+              <span>{symptom}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <label className="field-label" htmlFor="mood">Mood</label>
+      <select id="mood" value={log.mood} onChange={event => onUpdate('mood', event.target.value)}>
+        <option value="">Choose a mood (optional)</option>
+        {MOODS.map(mood => <option key={mood} value={mood}>{mood}</option>)}
+      </select>
+
+      <label className="field-label" htmlFor="daily-note">Notes <span className="optional-label">optional</span></label>
+      <textarea
+        id="daily-note"
+        rows="3"
+        maxLength="1000"
+        placeholder="Anything you want to remember about today?"
+        value={log.note}
+        onChange={event => onUpdate('note', event.target.value)}
+      />
+      <div className="form-footer">
+        <span className="small-note">Your entry is stored only in this browser.</span>
+        <div className="form-actions">
+          {saved && <button className="text-button danger-text" disabled={busy} onClick={onClear}>Remove saved check-in</button>}
+          <button className="button button-primary" disabled={busy} onClick={onSave}>{busy ? 'Saving…' : 'Save check-in'}</button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function InsightsPage({ data, insights, today, onRemovePeriod, busy }) {
+  const cycleLengths = data.periods.slice(1).map((period, index) =>
+    daysBetween(data.periods[index].startDate, period.startDate),
+  )
+  const loggedDays = data.logs.length
+  const loggedSymptoms = data.logs.reduce((total, log) => total + log.symptoms.length, 0)
+  const latestLogs = [...data.logs].reverse().slice(0, 5)
+
+  return (
+    <div className="page-stack">
+      <section className="insights-intro card">
+        <p className="eyebrow">PERSONAL HISTORY</p>
+        <h2>Patterns, not predictions</h2>
+        <p>Insights are calculated from the dates and check-ins saved in this browser. More complete records make the summaries more useful.</p>
+      </section>
+
+      <div className="stats-grid">
+        <StatCard label="Average cycle" value={insights.averageCycleLength ? `${insights.averageCycleLength} days` : 'Not enough data'} detail={cycleLengths.length ? `${cycleLengths.length} interval${cycleLengths.length === 1 ? '' : 's'} recorded` : 'Log two period starts'} />
+        <StatCard label="Period starts" value={String(data.periods.length)} detail="Dates you have logged" />
+        <StatCard label="Daily check-ins" value={String(loggedDays)} detail={`${loggedSymptoms} symptom selections saved`} />
+        <StatCard label="Next estimated start" value={insights.nextPeriodStart ? formatDate(insights.nextPeriodStart, { month: 'short', day: 'numeric' }) : 'Not available'} detail={insights.nextPeriodStart ? `${daysBetween(today, insights.nextPeriodStart)} days from today` : 'Log a period start'} />
+      </div>
+
+      <section className="card history-card">
+        <div className="section-heading"><div><p className="eyebrow">CYCLE HISTORY</p><h2>Logged periods</h2></div></div>
+        {data.periods.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>Start date</th><th>End date</th><th>Cycle length</th><th>Action</th></tr></thead>
+              <tbody>
+                {[...data.periods].reverse().map(period => {
+                  const index = data.periods.findIndex(item => item.startDate === period.startDate)
+                  const cycleLength = index > 0 ? daysBetween(data.periods[index - 1].startDate, period.startDate) : null
+                  return (
+                    <tr key={period.startDate}>
+                      <td>{formatDate(period.startDate)}</td>
+                      <td>{period.endDate ? formatDate(period.endDate) : 'Ongoing'}</td>
+                      <td>{cycleLength ? `${cycleLength} days` : '—'}</td>
+                      <td><button className="text-button danger-text" disabled={busy} onClick={() => onRemovePeriod(period.startDate)}>Remove</button></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-state">
+            <span aria-hidden="true">◷</span>
+            <h3>No cycle history yet</h3>
+            <p>Log a period start in the calendar to begin building your personal history.</p>
+          </div>
+        )}
+      </section>
+
+      <section className="card history-card">
+        <div className="section-heading"><div><p className="eyebrow">RECENT CHECK-INS</p><h2>Daily logs</h2></div></div>
+        {latestLogs.length ? (
+          <ul className="log-history">
+            {latestLogs.map(log => (
+              <li key={log.date}>
+                <strong>{formatDate(log.date, { month: 'short', day: 'numeric' })}</strong>
+                <span>{log.flow !== 'none' ? `${log.flow} flow` : 'No flow recorded'}</span>
+                <span>{log.mood || 'No mood'}</span>
+                <span>{log.symptoms.length ? log.symptoms.join(', ') : 'No symptoms'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="empty-copy">Saved daily check-ins will appear here.</p>}
+      </section>
+    </div>
+  )
+}
+
+function StatCard({ label, value, detail }) {
+  return (
+    <section className="stat-card card">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{detail}</small>
+    </section>
+  )
+}
+
+function LearnPage({ search, onSearch }) {
+  const topics = HEALTH_TOPICS.filter(topic =>
+    `${topic.category} ${topic.title} ${topic.text}`.toLowerCase().includes(search.toLowerCase()),
+  )
+
+  return (
+    <div className="page-stack">
+      <section className="learn-intro card">
+        <p className="eyebrow">A GENTLE GUIDE</p>
+        <h2>Understand your cycle</h2>
+        <p>Clear, general information to help you notice patterns and know when you may want professional support.</p>
+        <label className="search-field">
+          <span className="visually-hidden">Search health topics</span>
+          <span aria-hidden="true">⌕</span>
+          <input value={search} onChange={event => onSearch(event.target.value)} placeholder="Search cycle health topics" />
+        </label>
+      </section>
+      <div className="learn-grid">
+        {topics.map(topic => (
+          <article className="learn-card card" key={topic.title}>
+            <span className="topic-category">{topic.category}</span>
+            <h3>{topic.title}</h3>
+            <p>{topic.text}</p>
+          </article>
+        ))}
+        {topics.length === 0 && <p className="empty-copy">No topics match your search. Try “cycle”, “privacy”, or “care”.</p>}
+      </div>
+      <p className="medical-disclaimer">This guide is general information, not a diagnosis or substitute for care from a qualified health professional.</p>
+    </div>
+  )
+}
+
+function SettingsPage({
+  data,
+  settingsDraft,
+  busy,
+  onUpdateSettings,
+  onSaveSettings,
+  onToggleReminders,
+  onExport,
+  onErase,
+}) {
+  return (
+    <div className="page-stack settings-layout">
+      <section className="card settings-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">PERSONALIZE</p><h2>Cycle settings</h2></div>
+        </div>
+        <form onSubmit={onSaveSettings}>
+          <div className="settings-fields">
+            <label>
+              <span>Typical cycle length</span>
+              <span className="input-with-unit"><input type="number" min="15" max="60" value={settingsDraft.cycleLength} onChange={event => onUpdateSettings(current => ({ ...current, cycleLength: event.target.value }))} /><span>days</span></span>
+              <small>Count from the first day of one period to the day before the next.</small>
+            </label>
+            <label>
+              <span>Typical period length</span>
+              <span className="input-with-unit"><input type="number" min="1" max="15" value={settingsDraft.periodLength} onChange={event => onUpdateSettings(current => ({ ...current, periodLength: event.target.value }))} /><span>days</span></span>
+              <small>Used only to show an estimated period range on the calendar.</small>
+            </label>
+          </div>
+          <button className="button button-primary" type="submit" disabled={busy}>Save cycle settings</button>
+        </form>
+      </section>
+
+      <section className="card settings-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">GENTLE REMINDERS</p><h2>Browser notifications</h2></div>
+        </div>
+        <p>When enabled, this browser can remind you near your estimated period date while the tracker is open. It cannot send reminders when the app is closed.</p>
+        <label className="toggle-row">
+          <span><strong>Period estimate reminder</strong><small>Notifications appear on this device only.</small></span>
+          <input
+            type="checkbox"
+            checked={Boolean(settingsDraft.reminderEnabled)}
+            onChange={event => onToggleReminders(event.target.checked)}
+            disabled={busy}
+          />
+        </label>
+        <div className="settings-fields reminder-fields">
+          <label>
+            <span>Remind me this many days before</span>
+            <span className="input-with-unit"><input type="number" min="0" max="7" value={settingsDraft.reminderDaysBefore} onChange={event => onUpdateSettings(current => ({ ...current, reminderDaysBefore: event.target.value }))} /><span>days</span></span>
+          </label>
+          <label>
+            <span>Reminder time</span>
+            <input type="time" value={settingsDraft.reminderTime} onChange={event => onUpdateSettings(current => ({ ...current, reminderTime: event.target.value }))} />
+          </label>
+        </div>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={onSaveSettings}>Save reminder settings</button>
+      </section>
+
+      <section className="card settings-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">YOUR DATA</p><h2>Private, local, and in your control</h2></div>
+        </div>
+        <div className="privacy-details">
+          <p><strong>Where it lives:</strong> This tracker stores records in IndexedDB in this browser on this device. Data is not sent to a server and does not sync to another device.</p>
+          <p><strong>What is saved:</strong> Period start and end dates, daily flow, symptoms, mood, notes, cycle settings, and reminder preferences.</p>
+          <p><strong>Keep a copy:</strong> Export a JSON backup before clearing browser data or switching devices.</p>
+          <p><strong>Shared devices:</strong> Anyone who can use this browser profile may be able to view your entries.</p>
+        </div>
+        <div className="data-actions">
+          <button className="button button-secondary" onClick={onExport}>Download my data</button>
+          <button className="button button-danger" disabled={busy || (!data.periods.length && !data.logs.length)} onClick={onErase}>Delete all local data</button>
+        </div>
+      </section>
     </div>
   )
 }

@@ -119,6 +119,12 @@ export function saveDailyLog(log) {
   })
 }
 
+export function deleteDailyLog(date) {
+  return transact(LOGS_STORE, 'readwrite', transaction => {
+    transaction.objectStore(LOGS_STORE).delete(date)
+  })
+}
+
 export function markPeriodStart(startDate) {
   return transact(PERIODS_STORE, 'readwrite', (transaction, _setResult, abort) => {
     const store = transaction.objectStore(PERIODS_STORE)
