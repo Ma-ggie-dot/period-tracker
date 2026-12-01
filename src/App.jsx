@@ -31,6 +31,12 @@ const SYMPTOMS = [
   'Acne',
   'Cravings',
 ]
+const ACTIVITIES = [
+  ['rest', 'Rest'],
+  ['light_movement', 'Light movement'],
+  ['exercise', 'Exercise'],
+  ['other', 'Other activity'],
+]
 const MOODS = ['Calm', 'Happy', 'Tired', 'Anxious', 'Irritable', 'Low', 'Energetic']
 const FLOW_OPTIONS = [
   ['none', 'No flow'],
@@ -39,6 +45,61 @@ const FLOW_OPTIONS = [
   ['medium', 'Medium'],
   ['heavy', 'Heavy'],
 ]
+const MUCUS_OPTIONS = [
+  ['', 'Not recorded'],
+  ['dry', 'Dry'],
+  ['sticky', 'Sticky'],
+  ['creamy', 'Creamy'],
+  ['watery', 'Watery'],
+  ['egg_white', 'Clear and stretchy'],
+]
+
+function createLogDraft(log) {
+  return {
+    flow: log?.flow || 'none',
+    mood: log?.mood || '',
+    symptoms: log?.symptoms || [],
+    painLevel: log?.painLevel ?? '',
+    activity: log?.activity || '',
+    sleepHours: log?.sleepHours ?? '',
+    medications: log?.medications || [],
+    cervicalMucus: log?.cervicalMucus || '',
+    basalTemperature: log?.basalTemperature ?? '',
+    note: log?.note || '',
+  }
+}
+
+function csvCell(value) {
+  let text = String(value ?? '')
+  if (/^[=+\-@]/.test(text)) text = `'${text}`
+  return `"${text.replaceAll('"', '""')}"`
+}
+
+function downloadCsvReport(data, today) {
+  const headers = ['Date', 'Flow', 'Mood', 'Symptoms', 'Pain level', 'Activity', 'Sleep hours', 'Medications', 'Cervical mucus', 'Basal temperature (C)', 'Notes']
+  const rows = [...data.logs]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(log => [
+      log.date,
+      log.flow,
+      log.mood,
+      (log.symptoms || []).join('; '),
+      log.painLevel ?? '',
+      log.activity || '',
+      log.sleepHours ?? '',
+      (log.medications || []).join('; '),
+      log.cervicalMucus || '',
+      log.basalTemperature ?? '',
+      log.note || '',
+    ])
+  const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `cycle-tracker-report-${today}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
 
 const HEALTH_TOPICS = [
   {
@@ -49,7 +110,7 @@ const HEALTH_TOPICS = [
   {
     category: 'Cycle basics',
     title: 'What to record',
-    text: 'Recording period start dates, flow, symptoms, mood, and notes can help you look back for patterns. A few cycles are more informative than a single month, but patterns still do not predict exactly what will happen next.',
+    text: 'Recording period start dates, flow, symptoms, pain, mood, sleep, activity, and notes can help you look back for patterns. A few cycles are more informative than a single month, but patterns still do not predict exactly what will happen next.',
   },
   {
     category: 'Understanding your body',
@@ -65,6 +126,26 @@ const HEALTH_TOPICS = [
     category: 'Understanding your body',
     title: 'Cycle variation',
     text: 'Cycles do not always arrive on the same day. A change in pattern can have many causes. If a change concerns you or continues, a healthcare professional can help assess it in context.',
+  },
+  {
+    category: 'Understanding your body',
+    title: 'Fertility observations',
+    text: 'Cervical mucus and waking basal body temperature can be recorded as personal observations. They are affected by many factors and do not confirm ovulation on their own. Calendar estimates and these logs should not be used as contraception.',
+  },
+  {
+    category: 'Comfort and wellbeing',
+    title: 'Tracking pain and symptoms',
+    text: 'A brief daily record of pain level, symptoms, medication taken, sleep, and activity may help you describe changes during a healthcare appointment. The tracker does not recommend medication or assess symptoms.',
+  },
+  {
+    category: 'Privacy',
+    title: 'Backups and shared devices',
+    text: 'A downloaded data report can contain sensitive health information. Keep it somewhere private, and delete copies you no longer need. Browser data can also be visible to others who use this device profile.',
+  },
+  {
+    category: 'Using the tracker',
+    title: 'Reminder limits',
+    text: 'Browser reminders are generated on this device only while the tracker is open and permission is allowed. A reminder date is an estimate based on recorded cycle history, not a medical prediction.',
   },
   {
     category: 'Care and support',
@@ -124,12 +205,7 @@ function App() {
   }, [])
 
   const selectedLog = data?.logs.find(log => log.date === selectedDate)
-  const logDraft = logEdits[selectedDate] || {
-    flow: selectedLog?.flow || 'none',
-    mood: selectedLog?.mood || '',
-    symptoms: selectedLog?.symptoms || [],
-    note: selectedLog?.note || '',
-  }
+  const logDraft = logEdits[selectedDate] || createLogDraft(selectedLog)
   const settingsDraft = settingsEdits || data?.settings || DEFAULT_SETTINGS
 
   const insights = useMemo(
@@ -165,29 +241,19 @@ function App() {
     setVisibleMonth(new Date(selected.getFullYear(), selected.getMonth(), 1))
   }
 
-  function updateLog(field, value) {
+  function updateLog(date, field, value) {
     setLogEdits(current => {
-      const currentDraft = current[selectedDate] || {
-        flow: selectedLog?.flow || 'none',
-        mood: selectedLog?.mood || '',
-        symptoms: selectedLog?.symptoms || [],
-        note: selectedLog?.note || '',
-      }
-      return { ...current, [selectedDate]: { ...currentDraft, [field]: value } }
+      const currentDraft = current[date] || createLogDraft(data.logs.find(log => log.date === date))
+      return { ...current, [date]: { ...currentDraft, [field]: value } }
     })
   }
 
-  function toggleSymptom(symptom) {
+  function toggleSymptom(date, symptom) {
     setLogEdits(current => {
-      const currentDraft = current[selectedDate] || {
-        flow: selectedLog?.flow || 'none',
-        mood: selectedLog?.mood || '',
-        symptoms: selectedLog?.symptoms || [],
-        note: selectedLog?.note || '',
-      }
+      const currentDraft = current[date] || createLogDraft(data.logs.find(log => log.date === date))
       return {
         ...current,
-        [selectedDate]: {
+        [date]: {
           ...currentDraft,
           symptoms: currentDraft.symptoms.includes(symptom)
             ? currentDraft.symptoms.filter(item => item !== symptom)
@@ -197,29 +263,30 @@ function App() {
     })
   }
 
-  async function saveLog() {
+  async function saveLog(date) {
+    const draft = logEdits[date] || createLogDraft(data.logs.find(log => log.date === date))
     const saved = await performAction(
-      () => saveDailyLog({ ...logDraft, date: selectedDate }),
-      `Saved check-in for ${formatDate(selectedDate)}.`,
+      () => saveDailyLog({ ...draft, date }),
+      `Saved check-in for ${formatDate(date)}.`,
     )
     if (saved) {
       setLogEdits(current => {
         const next = { ...current }
-        delete next[selectedDate]
+        delete next[date]
         return next
       })
     }
   }
 
-  async function clearLog() {
+  async function clearLog(date) {
     await performAction(
-      () => deleteDailyLog(selectedDate),
-      `Removed check-in for ${formatDate(selectedDate)}.`,
+      () => deleteDailyLog(date),
+      `Removed check-in for ${formatDate(date)}.`,
     )
   }
 
   async function saveCycleSettings(event) {
-    event.preventDefault()
+    event?.preventDefault()
     const cycleLength = Number(settingsDraft.cycleLength)
     const periodLength = Number(settingsDraft.periodLength)
     const reminderDaysBefore = Number(settingsDraft.reminderDaysBefore)
@@ -235,12 +302,28 @@ function App() {
       setError('Reminder lead time must be between 0 and 7 days.')
       return
     }
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(settingsDraft.reminderTime)
+      || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(settingsDraft.dailyReminderTime)) {
+      setError('Choose a valid time for each reminder.')
+      return
+    }
+    const customSymptoms = [...new Set(
+      (Array.isArray(settingsDraft.customSymptoms) ? settingsDraft.customSymptoms : [])
+        .filter(symptom => typeof symptom === 'string')
+        .map(symptom => symptom.trim())
+        .filter(Boolean),
+    )]
+    if (customSymptoms.length > 20 || customSymptoms.some(symptom => symptom.length > 40)) {
+      setError('Use up to 20 custom symptoms, each no longer than 40 characters.')
+      return
+    }
     const saved = await performAction(
       () => saveSettings({
         ...settingsDraft,
         cycleLength,
         periodLength,
         reminderDaysBefore,
+        customSymptoms,
       }),
       'Settings saved on this device.',
     )
@@ -269,6 +352,32 @@ function App() {
     const saved = await performAction(
       () => saveSettings(nextSettings),
       enabled ? 'Browser reminders are enabled.' : 'Browser reminders are turned off.',
+    )
+    if (saved) setSettingsEdits(null)
+  }
+
+  async function toggleDailyReminders(enabled) {
+    if (enabled) {
+      if (!('Notification' in window)) {
+        setError('This browser does not support notifications.')
+        return
+      }
+      try {
+        const permission = await Notification.requestPermission()
+        if (permission !== 'granted') {
+          setError('Allow notifications in your browser to turn on reminders.')
+          return
+        }
+      } catch (permissionError) {
+        setError(`Could not enable notifications: ${permissionError.message}`)
+        return
+      }
+    }
+    const nextSettings = { ...settingsDraft, dailyReminderEnabled: enabled }
+    setSettingsEdits(nextSettings)
+    const saved = await performAction(
+      () => saveSettings(nextSettings),
+      enabled ? 'Daily reminders are enabled.' : 'Daily reminders are turned off.',
     )
     if (saved) setSettingsEdits(null)
   }
@@ -317,6 +426,46 @@ function App() {
       window.removeEventListener('focus', checkReminder)
     }
   }, [data, insights])
+
+  useEffect(() => {
+    if (!data?.settings.dailyReminderEnabled) return undefined
+    if (!('Notification' in window) || Notification.permission !== 'granted') return undefined
+
+    let checking = false
+    async function checkDailyReminder() {
+      if (checking) return
+      const settings = data.settings
+      const currentDate = toDateKey(new Date())
+      const [hour, minute] = settings.dailyReminderTime.split(':').map(Number)
+      const now = new Date()
+      if (
+        settings.lastDailyReminderDate === currentDate
+        || now.getHours() * 60 + now.getMinutes() < hour * 60 + minute
+      ) return
+
+      checking = true
+      try {
+        new Notification('Daily check-in reminder', {
+          body: 'Your optional daily tracker check-in is ready.',
+        })
+        const nextSettings = { ...settings, lastDailyReminderDate: currentDate }
+        await saveSettings(nextSettings)
+        setData(current => current ? { ...current, settings: nextSettings } : current)
+      } catch (reminderError) {
+        setError(`Could not show a reminder: ${reminderError.message}`)
+      } finally {
+        checking = false
+      }
+    }
+
+    checkDailyReminder()
+    const interval = window.setInterval(checkDailyReminder, 60_000)
+    window.addEventListener('focus', checkDailyReminder)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', checkDailyReminder)
+    }
+  }, [data])
 
   function exportData() {
     if (!data) return
@@ -458,13 +607,14 @@ function App() {
             today={today}
             data={data}
             insights={insights}
+            customSymptoms={data.settings.customSymptoms}
             logDraft={logDraft}
             busy={busy}
             onOpenCalendar={() => setActiveNav('Calendar')}
-            onUpdateLog={updateLog}
-            onToggleSymptom={toggleSymptom}
-            onSaveLog={saveLog}
-            onClearLog={clearLog}
+            onUpdateLog={(field, value) => updateLog(today, field, value)}
+            onToggleSymptom={symptom => toggleSymptom(today, symptom)}
+            onSaveLog={() => saveLog(today)}
+            onClearLog={() => clearLog(today)}
           />
         )}
 
@@ -473,6 +623,7 @@ function App() {
             today={today}
             data={data}
             insights={insights}
+            customSymptoms={data.settings.customSymptoms}
             visibleMonth={visibleMonth}
             selectedDate={selectedDate}
             logDraft={logDraft}
@@ -487,15 +638,22 @@ function App() {
               () => endPeriod(selectedDate),
               `Period ended on ${formatDate(selectedDate)}.`,
             )}
-            onUpdateLog={updateLog}
-            onToggleSymptom={toggleSymptom}
-            onSaveLog={saveLog}
-            onClearLog={clearLog}
+            onUpdateLog={(field, value) => updateLog(selectedDate, field, value)}
+            onToggleSymptom={symptom => toggleSymptom(selectedDate, symptom)}
+            onSaveLog={() => saveLog(selectedDate)}
+            onClearLog={() => clearLog(selectedDate)}
           />
         )}
 
         {activeNav === 'Insights' && (
-          <InsightsPage data={data} insights={insights} today={today} onRemovePeriod={removePeriod} busy={busy} />
+          <InsightsPage
+            data={data}
+            insights={insights}
+            today={today}
+            onRemovePeriod={removePeriod}
+            onExportCsv={() => downloadCsvReport(data, today)}
+            busy={busy}
+          />
         )}
 
         {activeNav === 'Learn' && (
@@ -510,6 +668,7 @@ function App() {
             onUpdateSettings={updateSettingsDraft}
             onSaveSettings={saveCycleSettings}
             onToggleReminders={toggleReminders}
+            onToggleDailyReminders={toggleDailyReminders}
             onExport={exportData}
             onErase={eraseData}
           />
@@ -556,6 +715,7 @@ function TodayPage({
   today,
   data,
   insights,
+  customSymptoms,
   logDraft,
   busy,
   onOpenCalendar,
@@ -588,8 +748,10 @@ function TodayPage({
       </div>
 
       <DailyLog
+        key={today}
         date={today}
         log={logDraft}
+        customSymptoms={customSymptoms}
         saved={Boolean(todayLog)}
         busy={busy}
         onUpdate={onUpdateLog}
@@ -614,6 +776,7 @@ function CalendarPage({
   today,
   data,
   insights,
+  customSymptoms,
   visibleMonth,
   selectedDate,
   logDraft,
@@ -729,8 +892,10 @@ function CalendarPage({
           </section>
           {selectedDate <= today ? (
             <DailyLog
+              key={selectedDate}
               date={selectedDate}
               log={logDraft}
+              customSymptoms={customSymptoms}
               saved={Boolean(selectedLog)}
               busy={busy}
               onUpdate={onUpdateLog}
@@ -769,7 +934,17 @@ function CalendarPage({
   )
 }
 
-function DailyLog({ date, log, saved, busy, onUpdate, onToggleSymptom, onSave, onClear }) {
+function DailyLog({ date, log, customSymptoms, saved, busy, onUpdate, onToggleSymptom, onSave, onClear }) {
+  const [medicationDraft, setMedicationDraft] = useState('')
+  const symptomOptions = [...SYMPTOMS, ...customSymptoms]
+
+  function addMedication() {
+    const medication = medicationDraft.trim()
+    if (!medication || log.medications.includes(medication)) return
+    onUpdate('medications', [...log.medications, medication])
+    setMedicationDraft('')
+  }
+
   return (
     <section className="daily-log card">
       <div className="section-heading">
@@ -788,7 +963,7 @@ function DailyLog({ date, log, saved, busy, onUpdate, onToggleSymptom, onSave, o
       <fieldset className="checkin-fieldset">
         <legend className="field-label">Symptoms</legend>
         <div className="choice-grid">
-          {SYMPTOMS.map(symptom => (
+          {symptomOptions.map(symptom => (
             <label key={symptom} className={`choice-chip ${log.symptoms.includes(symptom) ? 'checked' : ''}`}>
               <input
                 type="checkbox"
@@ -806,6 +981,83 @@ function DailyLog({ date, log, saved, busy, onUpdate, onToggleSymptom, onSave, o
         <option value="">Choose a mood (optional)</option>
         {MOODS.map(mood => <option key={mood} value={mood}>{mood}</option>)}
       </select>
+
+      <label className="field-label" htmlFor="pain-level">Pain level <span className="optional-label">0 = none, 10 = worst</span></label>
+      <select id="pain-level" value={log.painLevel} onChange={event => onUpdate('painLevel', event.target.value)}>
+        <option value="">Not recorded</option>
+        {Array.from({ length: 11 }, (_, level) => <option key={level} value={level}>{level}</option>)}
+      </select>
+
+      <label className="field-label" htmlFor="activity">Activity</label>
+      <select id="activity" value={log.activity} onChange={event => onUpdate('activity', event.target.value)}>
+        <option value="">Not recorded</option>
+        {ACTIVITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+
+      <label className="field-label" htmlFor="sleep-hours">Sleep <span className="optional-label">hours, optional</span></label>
+      <input
+        className="log-input"
+        id="sleep-hours"
+        type="number"
+        min="0"
+        max="24"
+        step="0.5"
+        value={log.sleepHours}
+        onChange={event => onUpdate('sleepHours', event.target.value)}
+      />
+
+      <fieldset className="checkin-fieldset">
+        <legend className="field-label">Fertility observations <span className="optional-label">optional</span></legend>
+        <div className="settings-fields">
+          <label>
+            <span>Cervical mucus</span>
+            <select value={log.cervicalMucus} onChange={event => onUpdate('cervicalMucus', event.target.value)}>
+              {MUCUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Basal temperature <small>°C</small></span>
+            <input
+              type="number"
+              min="30"
+              max="45"
+              step="0.01"
+              placeholder="Optional"
+              value={log.basalTemperature}
+              onChange={event => onUpdate('basalTemperature', event.target.value)}
+            />
+          </label>
+        </div>
+        <p className="small-note">These personal observations do not confirm ovulation and are not contraception.</p>
+      </fieldset>
+
+      <label className="field-label" htmlFor="medication-entry">Medication <span className="optional-label">optional; record only what you took</span></label>
+      <div className="medication-entry">
+        <input
+          id="medication-entry"
+          value={medicationDraft}
+          maxLength="80"
+          placeholder="Add a medication name"
+          onChange={event => setMedicationDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              addMedication()
+            }
+          }}
+        />
+        <button className="button button-secondary" type="button" onClick={addMedication}>Add</button>
+      </div>
+      {log.medications.length > 0 && (
+        <ul className="medication-list">
+          {log.medications.map(medication => (
+            <li key={medication}>
+              <span>{medication}</span>
+              <button type="button" aria-label={`Remove ${medication}`} onClick={() => onUpdate('medications', log.medications.filter(item => item !== medication))}>×</button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <label className="field-label" htmlFor="daily-note">Notes <span className="optional-label">optional</span></label>
       <textarea
@@ -827,10 +1079,19 @@ function DailyLog({ date, log, saved, busy, onUpdate, onToggleSymptom, onSave, o
   )
 }
 
-function InsightsPage({ data, insights, today, onRemovePeriod, busy }) {
+function InsightsPage({ data, insights, today, onRemovePeriod, onExportCsv, busy }) {
   const cycleLengths = data.periods.slice(1).map((period, index) =>
     daysBetween(data.periods[index].startDate, period.startDate),
   )
+  const cycleComparisons = data.periods.slice(1).map((period, index) => {
+    const startDate = data.periods[index].startDate
+    return {
+      startDate,
+      length: daysBetween(startDate, period.startDate),
+      loggedDays: data.logs.filter(log => log.date >= startDate && log.date < period.startDate).length,
+    }
+  })
+  const longestCycle = Math.max(...cycleComparisons.map(cycle => cycle.length), 1)
   const loggedDays = data.logs.length
   const loggedSymptoms = data.logs.reduce((total, log) => total + log.symptoms.length, 0)
   const latestLogs = [...data.logs].reverse().slice(0, 5)
@@ -882,7 +1143,34 @@ function InsightsPage({ data, insights, today, onRemovePeriod, busy }) {
       </section>
 
       <section className="card history-card">
-        <div className="section-heading"><div><p className="eyebrow">RECENT CHECK-INS</p><h2>Daily logs</h2></div></div>
+        <div className="section-heading">
+          <div><p className="eyebrow">CYCLE COMPARISON</p><h2>Cycle lengths over time</h2></div>
+          <span>{cycleComparisons.length} interval{cycleComparisons.length === 1 ? '' : 's'}</span>
+        </div>
+        {cycleComparisons.length ? (
+          <div className="cycle-chart" role="list" aria-label="Cycle length comparison">
+            {cycleComparisons.map(cycle => (
+              <div className="cycle-chart-row" key={cycle.startDate} role="listitem">
+                <span>{formatDate(cycle.startDate, { month: 'short', year: '2-digit' })}</span>
+                <div className="cycle-chart-track">
+                  <div className="cycle-chart-bar" style={{ width: `${Math.min(100, cycle.length / longestCycle * 100)}%` }} />
+                </div>
+                <strong>{cycle.length} days</strong>
+                <small>{cycle.loggedDays} check-in{cycle.loggedDays === 1 ? '' : 's'}</small>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="empty-copy">Log at least two period start dates to compare cycle lengths.</p>
+        )}
+        <p className="small-note">Past cycle lengths do not guarantee future timing.</p>
+      </section>
+
+      <section className="card history-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">RECENT CHECK-INS</p><h2>Daily logs</h2></div>
+          {data.logs.length > 0 && <button className="button button-secondary" onClick={onExportCsv}>Download CSV report</button>}
+        </div>
         {latestLogs.length ? (
           <ul className="log-history">
             {latestLogs.map(log => (
@@ -891,6 +1179,8 @@ function InsightsPage({ data, insights, today, onRemovePeriod, busy }) {
                 <span>{log.flow !== 'none' ? `${log.flow} flow` : 'No flow recorded'}</span>
                 <span>{log.mood || 'No mood'}</span>
                 <span>{log.symptoms.length ? log.symptoms.join(', ') : 'No symptoms'}</span>
+                {log.painLevel !== null && log.painLevel !== undefined && <span>Pain: {log.painLevel}/10</span>}
+                {log.sleepHours !== null && log.sleepHours !== undefined && <span>Sleep: {log.sleepHours}h</span>}
               </li>
             ))}
           </ul>
@@ -949,6 +1239,7 @@ function SettingsPage({
   onUpdateSettings,
   onSaveSettings,
   onToggleReminders,
+  onToggleDailyReminders,
   onExport,
   onErase,
 }) {
@@ -970,6 +1261,20 @@ function SettingsPage({
               <span className="input-with-unit"><input type="number" min="1" max="15" value={settingsDraft.periodLength} onChange={event => onUpdateSettings(current => ({ ...current, periodLength: event.target.value }))} /><span>days</span></span>
               <small>Used only to show an estimated period range on the calendar.</small>
             </label>
+            <label className="wide-field">
+              <span>Custom symptoms <small>optional</small></span>
+              <textarea
+                rows="3"
+                maxLength="1000"
+                value={settingsDraft.customSymptoms.join('\n')}
+                placeholder={'One symptom per line, for example:\nHot flashes'}
+                onChange={event => onUpdateSettings(current => ({
+                  ...current,
+                  customSymptoms: event.target.value.split(/\r?\n/),
+                }))}
+              />
+              <small>Add up to 20 personal symptom labels. Each label can be up to 40 characters.</small>
+            </label>
           </div>
           <button className="button button-primary" type="submit" disabled={busy}>Save cycle settings</button>
         </form>
@@ -989,6 +1294,15 @@ function SettingsPage({
             disabled={busy}
           />
         </label>
+        <label className="toggle-row">
+          <span><strong>Daily check-in reminder</strong><small>One optional reminder each day on this device.</small></span>
+          <input
+            type="checkbox"
+            checked={Boolean(settingsDraft.dailyReminderEnabled)}
+            onChange={event => onToggleDailyReminders(event.target.checked)}
+            disabled={busy}
+          />
+        </label>
         <div className="settings-fields reminder-fields">
           <label>
             <span>Remind me this many days before</span>
@@ -997,6 +1311,10 @@ function SettingsPage({
           <label>
             <span>Reminder time</span>
             <input type="time" value={settingsDraft.reminderTime} onChange={event => onUpdateSettings(current => ({ ...current, reminderTime: event.target.value }))} />
+          </label>
+          <label>
+            <span>Daily check-in time</span>
+            <input type="time" value={settingsDraft.dailyReminderTime} onChange={event => onUpdateSettings(current => ({ ...current, dailyReminderTime: event.target.value }))} />
           </label>
         </div>
         <button className="button button-secondary" type="button" disabled={busy} onClick={onSaveSettings}>Save reminder settings</button>
@@ -1008,12 +1326,12 @@ function SettingsPage({
         </div>
         <div className="privacy-details">
           <p><strong>Where it lives:</strong> This tracker stores records in IndexedDB in this browser on this device. Data is not sent to a server and does not sync to another device.</p>
-          <p><strong>What is saved:</strong> Period start and end dates, daily flow, symptoms, mood, notes, cycle settings, and reminder preferences.</p>
-          <p><strong>Keep a copy:</strong> Export a JSON backup before clearing browser data or switching devices.</p>
+          <p><strong>What is saved:</strong> Period start and end dates, daily flow, symptoms, mood, pain, sleep, activity, medication names, fertility observations, notes, cycle settings, and reminder preferences.</p>
+          <p><strong>Keep a copy:</strong> JSON and CSV exports may contain sensitive health information. Store them privately and delete copies you no longer need.</p>
           <p><strong>Shared devices:</strong> Anyone who can use this browser profile may be able to view your entries.</p>
         </div>
         <div className="data-actions">
-          <button className="button button-secondary" onClick={onExport}>Download my data</button>
+          <button className="button button-secondary" onClick={onExport}>Download my data (JSON)</button>
           <button className="button button-danger" disabled={busy || (!data.periods.length && !data.logs.length)} onClick={onErase}>Delete all local data</button>
         </div>
       </section>

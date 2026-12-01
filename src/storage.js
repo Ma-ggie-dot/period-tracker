@@ -10,10 +10,14 @@ export const DEFAULT_SETTINGS = {
   id: 'profile',
   cycleLength: 28,
   periodLength: 5,
+  customSymptoms: [],
   reminderEnabled: false,
   reminderDaysBefore: 1,
   reminderTime: '09:00',
   lastReminderDate: null,
+  dailyReminderEnabled: false,
+  dailyReminderTime: '20:00',
+  lastDailyReminderDate: null,
 }
 
 function openDatabase() {
@@ -86,7 +90,14 @@ export function loadTrackerData() {
     }
 
     transaction.objectStore(SETTINGS_STORE).get('profile').onsuccess = event => {
-      result.settings = { ...DEFAULT_SETTINGS, ...(event.target.result || {}) }
+      const savedSettings = event.target.result || {}
+      result.settings = {
+        ...DEFAULT_SETTINGS,
+        ...savedSettings,
+        customSymptoms: Array.isArray(savedSettings.customSymptoms)
+          ? savedSettings.customSymptoms.filter(symptom => typeof symptom === 'string')
+          : [],
+      }
       complete()
     }
     transaction.objectStore(PERIODS_STORE).getAll().onsuccess = event => {
@@ -107,11 +118,36 @@ export function saveSettings(settings) {
 }
 
 export function saveDailyLog(log) {
+  const painLevel = log.painLevel === '' || log.painLevel === null || log.painLevel === undefined
+    ? null
+    : Number(log.painLevel)
+  const sleepHours = log.sleepHours === '' || log.sleepHours === null || log.sleepHours === undefined
+    ? null
+    : Number(log.sleepHours)
+  const basalTemperature = log.basalTemperature === '' || log.basalTemperature === null || log.basalTemperature === undefined
+    ? null
+    : Number(log.basalTemperature)
+  if (painLevel !== null && (!Number.isInteger(painLevel) || painLevel < 0 || painLevel > 10)) {
+    return Promise.reject(new Error('Pain level must be a whole number from 0 to 10.'))
+  }
+  if (sleepHours !== null && (!Number.isFinite(sleepHours) || sleepHours < 0 || sleepHours > 24)) {
+    return Promise.reject(new Error('Sleep must be between 0 and 24 hours.'))
+  }
+  if (basalTemperature !== null && (!Number.isFinite(basalTemperature) || basalTemperature < 30 || basalTemperature > 45)) {
+    return Promise.reject(new Error('Temperature must be between 30 and 45 degrees Celsius.'))
+  }
+
   const record = {
     date: log.date,
     flow: log.flow || 'none',
     mood: log.mood || '',
     symptoms: Array.isArray(log.symptoms) ? log.symptoms : [],
+    painLevel,
+    activity: log.activity || '',
+    sleepHours,
+    medications: Array.isArray(log.medications) ? log.medications.filter(item => typeof item === 'string') : [],
+    cervicalMucus: log.cervicalMucus || '',
+    basalTemperature,
     note: log.note || '',
   }
   return transact(LOGS_STORE, 'readwrite', transaction => {

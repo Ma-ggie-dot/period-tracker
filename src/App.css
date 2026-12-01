@@ -299,8 +299,10 @@
 .optional-label { color: #a39aa2; font-size: 10px; font-weight: 400; }
 .daily-log select,
 .daily-log textarea,
+.daily-log input:not([type="checkbox"]),
 .settings-card input[type="number"],
-.settings-card input[type="time"] {
+.settings-card input[type="time"],
+.settings-card textarea {
   width: 100%;
   min-height: 42px;
   padding: 10px 12px;
@@ -315,7 +317,17 @@
 .daily-log textarea { min-height: 82px; resize: vertical; line-height: 1.5; }
 .daily-log select:focus,
 .daily-log textarea:focus,
+.daily-log input:focus,
+.settings-card textarea:focus,
 .settings-card input:focus { border-color: #bd6a88; outline: 2px solid rgba(185, 71, 111, 0.13); }
+
+.log-input { max-width: 220px; }
+.medication-entry { display: flex; max-width: 520px; gap: 9px; }
+.medication-entry input { flex: 1; min-width: 0; }
+.medication-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.medication-list li { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 11px; border-radius: 999px; background: #f8f2f4; color: #66535e; font-size: 11px; }
+.medication-list button { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; color: #93667a; font-size: 15px; cursor: pointer; }
+.checkin-fieldset .small-note { margin: 8px 0 0; }
 
 .checkin-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .checkin-fieldset legend { padding: 0; }
@@ -488,6 +500,13 @@
 .stat-card strong { color: #483d47; font-family: Georgia, serif; font-size: clamp(17px, 2vw, 23px); font-weight: 500; }
 .stat-card small { color: #a198a0; font-size: 10px; line-height: 1.4; }
 
+.cycle-chart { display: grid; gap: 13px; }
+.cycle-chart-row { display: grid; grid-template-columns: 90px minmax(80px, 1fr) 65px 90px; align-items: center; gap: 12px; color: #766d76; font-size: 11px; }
+.cycle-chart-row strong { color: #514851; font-size: 11px; }
+.cycle-chart-row small { color: #988e97; font-size: 10px; }
+.cycle-chart-track { height: 10px; overflow: hidden; border-radius: 999px; background: #f3ecef; }
+.cycle-chart-bar { height: 100%; min-width: 4px; border-radius: inherit; background: #be6687; }
+
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { padding: 10px 12px; color: #a098a0; font-size: 10px; font-weight: 700; }
@@ -527,6 +546,7 @@ td { padding: 13px 12px; border-top: 1px solid #f1ecee; color: #625962; font-siz
 .settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
 .settings-fields label { display: grid; align-content: start; gap: 8px; color: #554b54; font-size: 11px; font-weight: 700; }
 .settings-fields label small { color: #9a9098; font-size: 10px; font-weight: 400; line-height: 1.5; }
+.settings-fields .wide-field { grid-column: 1 / -1; }
 .input-with-unit { display: flex; align-items: center; gap: 9px; }
 .input-with-unit input { max-width: 130px; }
 .input-with-unit > span { color: #938a92; font-size: 11px; font-weight: 400; }

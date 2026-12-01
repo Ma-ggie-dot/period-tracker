@@ -6,10 +6,10 @@ A private, local-first period tracker built with React and Vite.
 
 - Month-by-month calendar with logged and estimated cycle dates
 - Period start and end history
-- Date-specific flow, symptom, mood, and notes check-ins
-- Cycle history and simple averages
-- Optional browser reminders while the site is open
-- Original cycle-health information, data export, and local data deletion
+- Date-specific flow, custom symptoms, mood, pain, sleep, activity, medication, fertility observations, and notes
+- Cycle history, comparisons, averages, and CSV reports
+- Optional period estimate and daily check-in browser reminders while the site is open
+- Original cycle-health information, JSON data export, and local data deletion
 
 ## Run locally
 
@@ -22,7 +22,9 @@ Run the date and cycle calculation tests with `npm test`. Run the linter with `n
 
 ## Personal data and estimates
 
-Period dates, daily logs, settings, and reminder preferences are stored in IndexedDB in the current browser profile. They are not sent to a server and do not sync between devices. Anyone with access to the browser profile may be able to access them; use the in-app export to keep a backup.
+Period dates, daily logs, settings, and reminder preferences are stored in IndexedDB in the current browser profile. They are not sent to a server and do not sync between devices. Anyone with access to the browser profile may be able to access them. JSON and CSV exports may contain sensitive health information; store them privately and delete copies you no longer need.
+
+Browser reminders require notification permission and the tracker to remain open. They cannot run when the site is closed.
 
 Cycle and ovulation dates are estimates, not medical advice or contraception. Cycle health information in the app is general and does not replace care from a qualified health professional.
 
