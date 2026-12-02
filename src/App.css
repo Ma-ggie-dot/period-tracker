@@ -573,6 +573,26 @@ td { padding: 13px 12px; border-top: 1px solid #f1ecee; color: #625962; font-siz
 .privacy-details strong { color: #4c424b; }
 .data-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
+.account-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 18px; padding: 14px; border-radius: 12px; background: #faf4f6; }
+.account-row p { margin: 0; color: #766d76; font-size: 11px; line-height: 1.55; }
+.account-row strong { color: #4c424b; }
+
+.auth-screen { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: #f8f6f3; }
+.auth-card { width: min(100%, 430px); padding: 32px; }
+.auth-brand { margin-bottom: 30px; cursor: default; }
+.auth-card > .eyebrow { margin-bottom: 8px; }
+.auth-card h1 { margin: 0; color: #302830; font-family: Georgia, 'Times New Roman', serif; font-size: 29px; font-weight: 500; }
+.auth-description { margin: 10px 0 20px; color: #7c737c; font-size: 12px; line-height: 1.6; }
+.auth-form { display: grid; gap: 15px; }
+.auth-form label { display: grid; gap: 7px; color: #554b54; font-size: 11px; font-weight: 700; }
+.auth-form label small { color: #9a9098; font-size: 10px; font-weight: 400; }
+.auth-form input { width: 100%; }
+.auth-form .button { margin-top: 4px; }
+.auth-mode-toggle { display: block; margin: 16px auto 0; padding: 7px; border: 0; background: transparent; color: #a93562; font: inherit; font-size: 11px; cursor: pointer; }
+.auth-mode-toggle:disabled { cursor: not-allowed; opacity: 0.6; }
+.auth-data-note { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid #f0eaed; color: #867d85; font-size: 10px; line-height: 1.6; }
+.auth-export-button { width: 100%; margin-top: 12px; }
+
 .loading-screen {
   display: grid;
   min-height: 100vh;
@@ -600,6 +620,7 @@ td { padding: 13px 12px; border-top: 1px solid #f1ecee; color: #625962; font-siz
   .next-card p { grid-column: 2; }
   .calendar-layout { grid-template-columns: 1fr; }
   .selected-date-panel { grid-template-columns: minmax(230px, 0.7fr) minmax(0, 1.3fr); align-items: start; }
+  .auth-card { padding: 25px; }
 }
 
 @media (max-width: 760px) {
@@ -663,6 +684,7 @@ td { padding: 13px 12px; border-top: 1px solid #f1ecee; color: #625962; font-siz
   .stat-card strong { font-size: 17px; }
   .learn-grid,
   .settings-fields { grid-template-columns: 1fr; }
+  .account-row { align-items: flex-start; flex-direction: column; }
   .info-banner { align-items: flex-start; flex-wrap: wrap; padding: 14px; }
   .info-banner .text-button { margin-left: 39px; }
 }

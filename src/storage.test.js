@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEFAULT_SETTINGS, validateBackup } from './storage.js'
+import { DEFAULT_SETTINGS, normalizeDailyLog, validateBackup } from './storage.js'
 
 function createBackup() {
   return {
@@ -56,4 +56,20 @@ test('legacy backups can omit the format, version, and period end date', () => {
 
   const restored = validateBackup(legacy)
   assert.equal(restored.periods[0].endDate, null)
+})
+
+test('daily log normalization converts optional numeric fields and rejects invalid values', () => {
+  const record = normalizeDailyLog({
+    date: '2026-10-02',
+    sleepHours: '7.5',
+    basalTemperature: '36.7',
+    medications: ['Example', 3],
+  })
+
+  assert.equal(record.flow, 'none')
+  assert.equal(record.painLevel, null)
+  assert.equal(record.sleepHours, 7.5)
+  assert.equal(record.basalTemperature, 36.7)
+  assert.deepEqual(record.medications, ['Example'])
+  assert.throws(() => normalizeDailyLog({ painLevel: '10.5' }), /whole number from 0 to 10/)
 })

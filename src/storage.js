@@ -261,7 +261,7 @@ export function saveSettings(settings) {
   })
 }
 
-export function saveDailyLog(log) {
+export function normalizeDailyLog(log) {
   const painLevel = log.painLevel === '' || log.painLevel === null || log.painLevel === undefined
     ? null
     : Number(log.painLevel)
@@ -272,13 +272,13 @@ export function saveDailyLog(log) {
     ? null
     : Number(log.basalTemperature)
   if (painLevel !== null && (!Number.isInteger(painLevel) || painLevel < 0 || painLevel > 10)) {
-    return Promise.reject(new Error('Pain level must be a whole number from 0 to 10.'))
+    throw new Error('Pain level must be a whole number from 0 to 10.')
   }
   if (sleepHours !== null && (!Number.isFinite(sleepHours) || sleepHours < 0 || sleepHours > 24)) {
-    return Promise.reject(new Error('Sleep must be between 0 and 24 hours.'))
+    throw new Error('Sleep must be between 0 and 24 hours.')
   }
   if (basalTemperature !== null && (!Number.isFinite(basalTemperature) || basalTemperature < 30 || basalTemperature > 45)) {
-    return Promise.reject(new Error('Temperature must be between 30 and 45 degrees Celsius.'))
+    throw new Error('Temperature must be between 30 and 45 degrees Celsius.')
   }
 
   const record = {
@@ -293,6 +293,16 @@ export function saveDailyLog(log) {
     cervicalMucus: log.cervicalMucus || '',
     basalTemperature,
     note: log.note || '',
+  }
+  return record
+}
+
+export function saveDailyLog(log) {
+  let record
+  try {
+    record = normalizeDailyLog(log)
+  } catch (error) {
+    return Promise.reject(error)
   }
   return transact(LOGS_STORE, 'readwrite', transaction => {
     transaction.objectStore(LOGS_STORE).put(record)

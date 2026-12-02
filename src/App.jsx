@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   addDays,
   daysBetween,
@@ -21,6 +21,18 @@ import {
   saveSettings,
   validateBackup,
 } from './storage.js'
+import {
+  clearCloudTrackerData,
+  deleteCloudDailyLog,
+  deleteCloudPeriod,
+  endCloudPeriod,
+  loadCloudTrackerData,
+  restoreCloudTrackerData,
+  saveCloudDailyLog,
+  saveCloudSettings,
+  startCloudPeriod,
+} from './cloudStorage.js'
+import { supabase, supabaseConfigError, supabaseConfigured } from './supabaseClient.js'
 import './App.css'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -107,6 +119,26 @@ function downloadCsvReport(data, today) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+function downloadJsonBackup(data, today) {
+  const blob = new Blob([JSON.stringify({
+    format: 'cycle-care-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings: data.settings,
+    periods: data.periods,
+    dailyLogs: data.logs,
+  }, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.href = url
+  link.download = `period-tracker-${today}.json`
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 const HEALTH_TOPICS = [
   {
     category: 'Cycle basics',
@@ -166,7 +198,7 @@ const HEALTH_TOPICS = [
   {
     category: 'Privacy',
     title: 'Your tracker data',
-    text: 'Cycle dates, notes, symptoms, and settings are stored in this browser on this device. They are not uploaded or synced. Other people with access to this browser profile may be able to see them.',
+    text: 'In local mode, cycle dates, notes, symptoms, and settings stay in this browser. In Supabase mode, they are stored in your signed-in account and protected by database access policies. Use a private device and keep exported backups secure.',
   },
 ]
 
@@ -197,23 +229,89 @@ function App() {
   const [logEdits, setLogEdits] = useState({})
   const [settingsEdits, setSettingsEdits] = useState(null)
   const [greeting] = useState(() => greetingForTime(new Date().getHours()))
+  const [session, setSession] = useState(null)
+  const [authReady, setAuthReady] = useState(!supabaseConfigured)
+  const userId = session?.user?.id
+
+  const loadCurrentTrackerData = useCallback(() => {
+    return userId ? loadCloudTrackerData(userId) : loadTrackerData()
+  }, [userId])
+
+  const saveCurrentSettings = useCallback(settings => {
+    return userId ? saveCloudSettings(userId, settings) : saveSettings(settings)
+  }, [userId])
+
+  function saveCurrentDailyLog(log) {
+    return userId ? saveCloudDailyLog(userId, log) : saveDailyLog(log)
+  }
+
+  function deleteCurrentDailyLog(date) {
+    return userId ? deleteCloudDailyLog(userId, date) : deleteDailyLog(date)
+  }
+
+  function startCurrentPeriod(date) {
+    return userId ? startCloudPeriod(date) : markPeriodStart(date)
+  }
+
+  function endCurrentPeriod(date) {
+    return userId ? endCloudPeriod(date) : endPeriod(date)
+  }
+
+  function deleteCurrentPeriod(date) {
+    return userId ? deleteCloudPeriod(userId, date) : deletePeriod(date)
+  }
 
   useEffect(() => {
+    if (!supabaseConfigured) return undefined
     let active = true
-    loadTrackerData()
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (active) {
+        setSession(nextSession)
+        if (!nextSession) setData(null)
+      }
+    })
+    supabase.auth.getSession()
       .then(result => {
+        if (result.error) throw result.error
         if (active) {
-          setData(result)
+          setSession(result.data.session)
+          setAuthReady(true)
         }
       })
+      .catch(authError => {
+        if (active) {
+          setError(`Could not check your Supabase sign-in: ${authError.message}`)
+          setAuthReady(true)
+        }
+      })
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!authReady) return undefined
+    if (supabaseConfigured && !userId) {
+      return undefined
+    }
+
+    let active = true
+    loadCurrentTrackerData()
+      .then(result => {
+        if (active) setData(result)
+      })
       .catch(loadError => {
-        if (active) setError(`Could not load your local tracker data: ${loadError.message}`)
+        if (active) {
+          setError(`Could not load your ${userId ? 'cloud' : 'local'} tracker data: ${loadError.message}`)
+          setData(null)
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [authReady, userId, loadCurrentTrackerData])
 
   const selectedLog = data?.logs.find(log => log.date === selectedDate)
   const logDraft = logEdits[selectedDate] || createLogDraft(selectedLog)
@@ -230,7 +328,7 @@ function App() {
     setNotice('')
     try {
       await action()
-      const refreshedData = await loadTrackerData()
+      const refreshedData = await loadCurrentTrackerData()
       setData(refreshedData)
       setNotice(successMessage)
       return true
@@ -239,6 +337,55 @@ function App() {
       return false
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function authenticate(email, password, mode) {
+    setBusy(true)
+    setLoading(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = mode === 'signup'
+        ? await supabase.auth.signUp({ email, password })
+        : await supabase.auth.signInWithPassword({ email, password })
+      if (result.error) throw result.error
+      if (mode === 'signup' && !result.data.session) {
+        setNotice('Check your email to confirm your account, then sign in.')
+      }
+    } catch (authError) {
+      setError(authError.message || 'Could not sign in.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function signOut() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error: signOutError } = await supabase.auth.signOut()
+      if (signOutError) throw signOutError
+      setSession(null)
+      setData(null)
+      setNotice('You have signed out.')
+    } catch (signOutError) {
+      setError(signOutError.message || 'Could not sign out.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function exportLocalBackup() {
+    setError('')
+    setNotice('')
+    try {
+      const localData = await loadTrackerData()
+      downloadJsonBackup(localData, today)
+      setNotice('Your local device backup was downloaded.')
+    } catch (exportError) {
+      setError(`Could not export local tracker data: ${exportError.message}`)
     }
   }
 
@@ -277,7 +424,7 @@ function App() {
   async function saveLog(date) {
     const draft = logEdits[date] || createLogDraft(data.logs.find(log => log.date === date))
     const saved = await performAction(
-      () => saveDailyLog({ ...draft, date }),
+      () => saveCurrentDailyLog({ ...draft, date }),
       `Saved check-in for ${formatDate(date)}.`,
     )
     if (saved) {
@@ -291,7 +438,7 @@ function App() {
 
   async function clearLog(date) {
     await performAction(
-      () => deleteDailyLog(date),
+      () => deleteCurrentDailyLog(date),
       `Removed check-in for ${formatDate(date)}.`,
     )
   }
@@ -342,7 +489,7 @@ function App() {
       }
     }
     const saved = await performAction(
-      () => saveSettings({
+      () => saveCurrentSettings({
         ...settingsDraft,
         cycleLength,
         periodLength,
@@ -350,7 +497,7 @@ function App() {
         customSymptoms,
         pregnancyDueDate: settingsDraft.pregnancyDueDate || null,
       }),
-      'Settings saved on this device.',
+      `Settings saved ${userId ? 'to your account' : 'on this device'}.`,
     )
     if (saved) setSettingsEdits(null)
   }
@@ -375,7 +522,7 @@ function App() {
     const nextSettings = { ...settingsDraft, reminderEnabled: enabled }
     setSettingsEdits(nextSettings)
     const saved = await performAction(
-      () => saveSettings(nextSettings),
+      () => saveCurrentSettings(nextSettings),
       enabled ? 'Browser reminders are enabled.' : 'Browser reminders are turned off.',
     )
     if (saved) setSettingsEdits(null)
@@ -401,7 +548,7 @@ function App() {
     const nextSettings = { ...settingsDraft, dailyReminderEnabled: enabled }
     setSettingsEdits(nextSettings)
     const saved = await performAction(
-      () => saveSettings(nextSettings),
+      () => saveCurrentSettings(nextSettings),
       enabled ? 'Daily reminders are enabled.' : 'Daily reminders are turned off.',
     )
     if (saved) setSettingsEdits(null)
@@ -434,7 +581,7 @@ function App() {
           body: `Your next period is estimated around ${formatDate(insights.nextPeriodStart)}. This is only an estimate.`,
         })
         const nextSettings = { ...settings, lastReminderDate: currentDate }
-        await saveSettings(nextSettings)
+        await saveCurrentSettings(nextSettings)
         setData(current => current ? { ...current, settings: nextSettings } : current)
       } catch (reminderError) {
         setError(`Could not show a reminder: ${reminderError.message}`)
@@ -450,7 +597,7 @@ function App() {
       window.clearInterval(interval)
       window.removeEventListener('focus', checkReminder)
     }
-  }, [data, insights])
+  }, [data, insights, saveCurrentSettings])
 
   useEffect(() => {
     if (!data?.settings.dailyReminderEnabled) return undefined
@@ -474,7 +621,7 @@ function App() {
           body: 'Your optional daily tracker check-in is ready.',
         })
         const nextSettings = { ...settings, lastDailyReminderDate: currentDate }
-        await saveSettings(nextSettings)
+        await saveCurrentSettings(nextSettings)
         setData(current => current ? { ...current, settings: nextSettings } : current)
       } catch (reminderError) {
         setError(`Could not show a reminder: ${reminderError.message}`)
@@ -490,27 +637,11 @@ function App() {
       window.clearInterval(interval)
       window.removeEventListener('focus', checkDailyReminder)
     }
-  }, [data])
+  }, [data, saveCurrentSettings])
 
   function exportData() {
     if (!data) return
-    const blob = new Blob([JSON.stringify({
-      format: 'cycle-care-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      settings: data.settings,
-      periods: data.periods,
-      dailyLogs: data.logs,
-    }, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.style.display = 'none'
-    document.body.appendChild(link)
-    link.href = url
-    link.download = `period-tracker-${today}.json`
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    downloadJsonBackup(data, today)
     setNotice('Your data export was downloaded.')
   }
 
@@ -535,10 +666,11 @@ function App() {
       return
     }
 
-    if (!window.confirm('Replace all periods, daily logs, and settings on this device with the selected backup? This cannot be undone.')) return
+    const destination = userId ? 'your cloud account' : 'this device'
+    if (!window.confirm(`Replace all periods, daily logs, and settings in ${destination} with the selected backup? This cannot be undone.`)) return
     const restored = await performAction(
-      () => restoreTrackerData(backup),
-      'Backup restored on this device.',
+      () => userId ? restoreCloudTrackerData(backup) : restoreTrackerData(backup),
+      `Backup restored to ${userId ? 'your cloud account' : 'this device'}.`,
     )
     if (restored) {
       setSettingsEdits(null)
@@ -547,12 +679,14 @@ function App() {
   }
 
   async function eraseData() {
-    if (!window.confirm('Delete all periods, daily logs, and settings from this browser? This cannot be undone.')) return
+    const destination = userId ? 'your cloud account' : 'this browser'
+    if (!window.confirm(`Delete all periods, daily logs, and settings from ${destination}? This cannot be undone.`)) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      await clearTrackerData()
+      if (userId) await clearCloudTrackerData()
+      else await clearTrackerData()
       const emptyData = {
         settings: { ...DEFAULT_SETTINGS },
         periods: [],
@@ -561,7 +695,7 @@ function App() {
       setData(emptyData)
       setSettingsEdits(null)
       setLogEdits({})
-      setNotice('All tracker data was deleted from this browser.')
+      setNotice(`All tracker data was deleted from ${userId ? 'your cloud account' : 'this browser'}.`)
     } catch (deleteError) {
       setError(deleteError.message || 'Your data could not be deleted.')
     } finally {
@@ -571,7 +705,7 @@ function App() {
 
   async function removePeriod(startDate) {
     await performAction(
-      () => deletePeriod(startDate),
+      () => deleteCurrentPeriod(startDate),
       `Removed the period starting ${formatDate(startDate)}.`,
     )
   }
@@ -597,6 +731,31 @@ function App() {
     })
   }
 
+  if (supabaseConfigError) {
+    return (
+      <main className="loading-screen">
+        <h1>Supabase setup is incomplete</h1>
+        <p>Set both VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, or remove both to use local storage.</p>
+      </main>
+    )
+  }
+
+  if (!authReady) {
+    return <main className="loading-screen" aria-live="polite">Opening your private tracker…</main>
+  }
+
+  if (supabaseConfigured && !session) {
+    return (
+      <AuthPage
+        busy={busy}
+        error={error}
+        notice={notice}
+        onAuthenticate={authenticate}
+        onExportLocal={exportLocalBackup}
+      />
+    )
+  }
+
   if (loading) {
     return <main className="loading-screen" aria-live="polite">Opening your private tracker…</main>
   }
@@ -606,7 +765,7 @@ function App() {
       <main className="loading-screen">
         <h1>Your tracker could not open</h1>
         <p>{error}</p>
-        <p>Your health information has not been uploaded anywhere.</p>
+        <p>{userId ? 'Your cloud records were not changed.' : 'Your health information has not been uploaded anywhere.'}</p>
       </main>
     )
   }
@@ -642,7 +801,7 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="privacy-chip"><span aria-hidden="true">●</span> Stored on this device</div>
+          <div className="privacy-chip"><span aria-hidden="true">●</span> {userId ? 'Private cloud account' : 'Stored on this device'}</div>
         </div>
       </aside>
 
@@ -669,6 +828,7 @@ function App() {
             today={today}
             data={data}
             insights={insights}
+            cloudMode={Boolean(userId)}
             customSymptoms={data.settings.customSymptoms}
             logDraft={logDraft}
             busy={busy}
@@ -685,6 +845,7 @@ function App() {
             today={today}
             data={data}
             insights={insights}
+            cloudMode={Boolean(userId)}
             customSymptoms={data.settings.customSymptoms}
             visibleMonth={visibleMonth}
             selectedDate={selectedDate}
@@ -693,11 +854,11 @@ function App() {
             onChangeMonth={changeMonth}
             onSelectDate={selectCalendarDate}
             onStartPeriod={() => performAction(
-              () => markPeriodStart(selectedDate),
+              () => startCurrentPeriod(selectedDate),
               `Period started on ${formatDate(selectedDate)}.`,
             )}
             onEndPeriod={() => performAction(
-              () => endPeriod(selectedDate),
+              () => endCurrentPeriod(selectedDate),
               `Period ended on ${formatDate(selectedDate)}.`,
             )}
             onUpdateLog={(field, value) => updateLog(selectedDate, field, value)}
@@ -734,10 +895,75 @@ function App() {
             onExport={exportData}
             onImport={importBackup}
             onErase={eraseData}
+            cloudMode={Boolean(userId)}
+            accountEmail={session?.user?.email}
+            onSignOut={signOut}
           />
         )}
       </main>
     </div>
+  )
+}
+
+function AuthPage({ busy, error, notice, onAuthenticate, onExportLocal }) {
+  const [mode, setMode] = useState('signin')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  function submit(event) {
+    event.preventDefault()
+    onAuthenticate(email.trim(), password, mode)
+  }
+
+  return (
+    <main className="auth-screen">
+      <section className="card auth-card">
+        <div className="brand auth-brand"><span className="brand-mark">C</span><span>cycle care</span></div>
+        <p className="eyebrow">PRIVATE CYCLE SPACE</p>
+        <h1>{mode === 'signin' ? 'Sign in to your tracker' : 'Create your account'}</h1>
+        <p className="auth-description">Your tracker records will be available in this signed-in account across your devices.</p>
+        {(error || notice) && (
+          <div className={`feedback ${error ? 'feedback-error' : 'feedback-success'}`} role={error ? 'alert' : 'status'}>
+            {error || notice}
+          </div>
+        )}
+        <form className="auth-form" onSubmit={submit}>
+          <label>
+            <span>Email</span>
+            <input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} />
+          </label>
+          <label>
+            <span>Password</span>
+            <input
+              type="password"
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              minLength="6"
+              required
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+            />
+            <small>Use at least 6 characters.</small>
+          </label>
+          <button className="button button-primary" type="submit" disabled={busy}>
+            {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}
+          </button>
+        </form>
+        <button
+          className="auth-mode-toggle"
+          type="button"
+          disabled={busy}
+          onClick={() => setMode(current => current === 'signin' ? 'signup' : 'signin')}
+        >
+          {mode === 'signin' ? 'New here? Create an account' : 'Already have an account? Sign in'}
+        </button>
+        <p className="auth-data-note">
+          Existing browser records are not uploaded automatically. Download them here before signing in, then restore the JSON backup from Settings.
+        </p>
+        <button className="button button-secondary auth-export-button" type="button" disabled={busy} onClick={onExportLocal}>
+          Download this device's local data
+        </button>
+      </section>
+    </main>
   )
 }
 
@@ -810,6 +1036,7 @@ function TodayPage({
   today,
   data,
   insights,
+  cloudMode,
   customSymptoms,
   logDraft,
   busy,
@@ -857,6 +1084,7 @@ function TodayPage({
         date={today}
         log={logDraft}
         customSymptoms={customSymptoms}
+        cloudMode={cloudMode}
         saved={Boolean(todayLog)}
         busy={busy}
         onUpdate={onUpdateLog}
@@ -869,7 +1097,9 @@ function TodayPage({
         <span className="info-mark" aria-hidden="true">i</span>
         <div>
           <strong>Private by design</strong>
-          <p>Your cycle dates and notes stay in this browser on this device. No account or cloud sync is set up.</p>
+          <p>{cloudMode
+            ? 'Your tracker data syncs to your private account. Keep your sign-in details secure.'
+            : 'Your cycle dates and notes stay in this browser on this device. No account or cloud sync is set up.'}</p>
         </div>
         <button className="text-button" onClick={onOpenCalendar}>View calendar <span aria-hidden="true">→</span></button>
       </section>
@@ -881,6 +1111,7 @@ function CalendarPage({
   today,
   data,
   insights,
+  cloudMode,
   customSymptoms,
   visibleMonth,
   selectedDate,
@@ -1009,6 +1240,7 @@ function CalendarPage({
               date={selectedDate}
               log={logDraft}
               customSymptoms={customSymptoms}
+              cloudMode={cloudMode}
               saved={Boolean(selectedLog)}
               busy={busy}
               onUpdate={onUpdateLog}
@@ -1047,7 +1279,7 @@ function CalendarPage({
   )
 }
 
-function DailyLog({ date, log, customSymptoms, saved, busy, onUpdate, onToggleSymptom, onSave, onClear }) {
+function DailyLog({ date, log, customSymptoms, cloudMode, saved, busy, onUpdate, onToggleSymptom, onSave, onClear }) {
   const [medicationDraft, setMedicationDraft] = useState('')
   const symptomOptions = [...SYMPTOMS, ...customSymptoms]
 
@@ -1065,7 +1297,7 @@ function DailyLog({ date, log, customSymptoms, saved, busy, onUpdate, onToggleSy
           <p className="eyebrow">DAILY CHECK-IN</p>
           <h2>{formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
         </div>
-        <span className={`save-status ${saved ? 'is-saved' : ''}`}>{saved ? 'Saved on this device' : 'Not saved yet'}</span>
+        <span className={`save-status ${saved ? 'is-saved' : ''}`}>{saved ? `Saved ${cloudMode ? 'to your account' : 'on this device'}` : 'Not saved yet'}</span>
       </div>
 
       <label className="field-label" htmlFor="flow">Flow</label>
@@ -1368,6 +1600,9 @@ function SettingsPage({
   onExport,
   onImport,
   onErase,
+  cloudMode,
+  accountEmail,
+  onSignOut,
 }) {
   const hasCustomizedSettings = Object.keys(DEFAULT_SETTINGS).some(key =>
     key !== 'id' && JSON.stringify(data.settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]),
@@ -1477,13 +1712,19 @@ function SettingsPage({
 
       <section className="card settings-card">
         <div className="section-heading">
-          <div><p className="eyebrow">YOUR DATA</p><h2>Private, local, and in your control</h2></div>
+          <div><p className="eyebrow">YOUR DATA</p><h2>{cloudMode ? 'Private account data' : 'Private, local, and in your control'}</h2></div>
         </div>
+        {cloudMode && (
+          <div className="account-row">
+            <p>Signed in as <strong>{accountEmail}</strong>. Cloud records are separated by account and protected by Supabase row-level security.</p>
+            <button className="button button-secondary" type="button" disabled={busy} onClick={onSignOut}>Sign out</button>
+          </div>
+        )}
         <div className="privacy-details">
-          <p><strong>Where it lives:</strong> This tracker stores records in IndexedDB in this browser on this device. Data is not sent to a server and does not sync to another device.</p>
+          <p><strong>Where it lives:</strong> {cloudMode ? 'Your tracker records are stored in your Supabase account and sync when you sign in on another device.' : 'This tracker stores records in IndexedDB in this browser on this device. Data is not sent to a server and does not sync to another device.'}</p>
           <p><strong>What is saved:</strong> Period start and end dates, daily flow, symptoms, mood, pain, sleep, activity, medication names, fertility observations, notes, cycle settings, and reminder preferences.</p>
           <p><strong>Keep a copy:</strong> JSON and CSV exports may contain sensitive health information. Store them privately and delete copies you no longer need.</p>
-          <p><strong>Restore:</strong> Importing a JSON backup replaces all current tracker data on this device after confirmation. Older unversioned Cycle Care exports are also supported.</p>
+          <p><strong>Restore:</strong> Importing a JSON backup replaces all current tracker data {cloudMode ? 'in your cloud account' : 'on this device'} after confirmation. Older unversioned Cycle Care exports are also supported.</p>
           <p><strong>Shared devices:</strong> Anyone who can use this browser profile may be able to view your entries.</p>
         </div>
         <div className="data-actions">
@@ -1492,7 +1733,7 @@ function SettingsPage({
             Restore from JSON
             <input type="file" accept=".json,application/json" disabled={busy} onChange={onImport} />
           </label>
-          <button className="button button-danger" disabled={busy || (!data.periods.length && !data.logs.length && !hasCustomizedSettings)} onClick={onErase}>Delete all local data</button>
+          <button className="button button-danger" disabled={busy || (!data.periods.length && !data.logs.length && !hasCustomizedSettings)} onClick={onErase}>Delete all {cloudMode ? 'account' : 'local'} data</button>
         </div>
       </section>
     </div>
