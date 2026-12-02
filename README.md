@@ -18,7 +18,7 @@ A private period tracker built with React and Vite. It stores data in the curren
 
 1. Create a Supabase project and open its SQL Editor.
 2. Run [`supabase/migrations/20261202000000_cycle_care.sql`](./supabase/migrations/20261202000000_cycle_care.sql) to create the private tables, row-level security policies, and tracker database functions.
-3. In Supabase Authentication settings, enable email/password sign-in and add your local and deployed app URLs to the allowed redirect URLs.
+3. In Supabase Authentication settings, enable email/password sign-in. Under URL Configuration, set the deployed app as the Site URL and add both `http://localhost:5173/period-tracker/` and `https://ma-ggie-dot.github.io/period-tracker/` to the allowed redirect URLs.
 4. Copy the project URL and the **publishable/anon key** into an ignored `.env.local` file in the project root:
 
    ```text

@@ -347,7 +347,11 @@ function App() {
     setNotice('')
     try {
       const result = mode === 'signup'
-        ? await supabase.auth.signUp({ email, password })
+      ? await supabase.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: window.location.href },
+      })
         : await supabase.auth.signInWithPassword({ email, password })
       if (result.error) throw result.error
       if (mode === 'signup' && !result.data.session) {
