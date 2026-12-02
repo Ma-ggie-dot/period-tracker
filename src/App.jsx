@@ -5,6 +5,7 @@ import {
   formatDate,
   getCalendarDays,
   getCycleInsights,
+  getPregnancyProgress,
   toDateKey,
 } from './dateUtils.js'
 import {
@@ -15,8 +16,10 @@ import {
   endPeriod,
   loadTrackerData,
   markPeriodStart,
+  restoreTrackerData,
   saveDailyLog,
   saveSettings,
+  validateBackup,
 } from './storage.js'
 import './App.css'
 
@@ -95,10 +98,13 @@ function downloadCsvReport(data, today) {
   const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
+  link.style.display = 'none'
+  document.body.appendChild(link)
   link.href = url
   link.download = `cycle-tracker-report-${today}.csv`
   link.click()
-  URL.revokeObjectURL(url)
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 const HEALTH_TOPICS = [
@@ -151,6 +157,11 @@ const HEALTH_TOPICS = [
     category: 'Care and support',
     title: 'When to contact a clinician',
     text: 'Consider seeking medical advice for very heavy bleeding, severe or worsening pain, bleeding between periods, fainting, or symptoms that interfere with daily activities.',
+  },
+  {
+    category: 'Pregnancy',
+    title: 'Due-date estimates',
+    text: 'Pregnancy tracking uses the due date you enter and estimates gestational age from a 40-week pregnancy. Due dates and week counts are estimates, not confirmation of pregnancy or a substitute for prenatal care.',
   },
   {
     category: 'Privacy',
@@ -317,6 +328,19 @@ function App() {
       setError('Use up to 20 custom symptoms, each no longer than 40 characters.')
       return
     }
+    if (settingsDraft.pregnancyMode && !settingsDraft.pregnancyDueDate) {
+      setError('Enter the due date provided by your clinician to enable pregnancy tracking.')
+      return
+    }
+    if (settingsDraft.pregnancyDueDate) {
+      try {
+        getPregnancyProgress(settingsDraft.pregnancyDueDate, today)
+      } catch (dateError) {
+        if (!(dateError instanceof RangeError)) throw dateError
+        setError('Enter a valid pregnancy due date.')
+        return
+      }
+    }
     const saved = await performAction(
       () => saveSettings({
         ...settingsDraft,
@@ -324,6 +348,7 @@ function App() {
         periodLength,
         reminderDaysBefore,
         customSymptoms,
+        pregnancyDueDate: settingsDraft.pregnancyDueDate || null,
       }),
       'Settings saved on this device.',
     )
@@ -470,6 +495,8 @@ function App() {
   function exportData() {
     if (!data) return
     const blob = new Blob([JSON.stringify({
+      format: 'cycle-care-backup',
+      version: 1,
       exportedAt: new Date().toISOString(),
       settings: data.settings,
       periods: data.periods,
@@ -477,11 +504,46 @@ function App() {
     }, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
+    link.style.display = 'none'
+    document.body.appendChild(link)
     link.href = url
     link.download = `period-tracker-${today}.json`
     link.click()
-    URL.revokeObjectURL(url)
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
     setNotice('Your data export was downloaded.')
+  }
+
+  async function importBackup(event) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    if (file.size > 25 * 1024 * 1024) {
+      setError('Backup files must be 25 MB or smaller.')
+      return
+    }
+
+    setError('')
+    setNotice('')
+    let backup
+    try {
+      backup = JSON.parse(await file.text())
+      validateBackup(backup)
+    } catch (backupError) {
+      setError(backupError.message || 'This file is not a valid tracker backup.')
+      return
+    }
+
+    if (!window.confirm('Replace all periods, daily logs, and settings on this device with the selected backup? This cannot be undone.')) return
+    const restored = await performAction(
+      () => restoreTrackerData(backup),
+      'Backup restored on this device.',
+    )
+    if (restored) {
+      setSettingsEdits(null)
+      setLogEdits({})
+    }
   }
 
   async function eraseData() {
@@ -670,6 +732,7 @@ function App() {
             onToggleReminders={toggleReminders}
             onToggleDailyReminders={toggleDailyReminders}
             onExport={exportData}
+            onImport={importBackup}
             onErase={eraseData}
           />
         )}
@@ -711,6 +774,38 @@ function CycleSummary({ insights, settings, today, onOpenCalendar }) {
   )
 }
 
+function PregnancySummary({ settings, today }) {
+  if (!settings.pregnancyDueDate) {
+    return (
+      <section className="pregnancy-summary card">
+        <p className="eyebrow">PREGNANCY TRACKING</p>
+        <h2>Add your clinician-provided due date in Settings</h2>
+        <p>Cycle forecasts are paused while pregnancy tracking is on.</p>
+      </section>
+    )
+  }
+  const progress = getPregnancyProgress(settings.pregnancyDueDate, today)
+  const dueDateMessage = progress.daysUntilDue > 0
+    ? `Estimated due date in ${progress.daysUntilDue} ${progress.daysUntilDue === 1 ? 'day' : 'days'}`
+    : progress.daysUntilDue === 0
+      ? 'Estimated due date is today'
+      : `Estimated due date was ${Math.abs(progress.daysUntilDue)} ${progress.daysUntilDue === -1 ? 'day' : 'days'} ago`
+
+  return (
+    <section className="pregnancy-summary card">
+      <p className="eyebrow">PREGNANCY TRACKING</p>
+      <h2>Estimated gestational age</h2>
+      <strong className="pregnancy-age">
+        {progress.notStarted
+          ? 'Not yet reached from this due date'
+          : `${progress.weeks} weeks, ${progress.days} days`}
+      </strong>
+      <p>{dueDateMessage} · {formatDate(settings.pregnancyDueDate)}</p>
+      <p className="small-note">This is an estimate based on your entered due date, not medical guidance. Follow your clinician’s care plan.</p>
+    </section>
+  )
+}
+
 function TodayPage({
   today,
   data,
@@ -732,19 +827,29 @@ function TodayPage({
   return (
     <div className="page-stack">
       <div className="today-grid">
-        <CycleSummary insights={insights} settings={data.settings} today={today} onOpenCalendar={onOpenCalendar} />
-        <section className="next-card card">
-          <div className="card-icon" aria-hidden="true">✦</div>
-          <p className="eyebrow">UP NEXT</p>
-          <h2>{nextEvent}</h2>
-          {insights.ovulationDate && (
-            <p>Calendar estimate for ovulation: <strong>{formatDate(insights.ovulationDate)}</strong></p>
-          )}
-          {insights.fertileWindowStart && (
-            <p>Estimated fertile window: {formatDate(insights.fertileWindowStart, { month: 'short', day: 'numeric' })}–{formatDate(insights.fertileWindowEnd, { month: 'short', day: 'numeric' })}</p>
-          )}
-          <p className="small-note">Timing varies. Estimates should not be used to avoid pregnancy.</p>
-        </section>
+        {data.settings.pregnancyMode
+          ? <PregnancySummary settings={data.settings} today={today} />
+          : <CycleSummary insights={insights} settings={data.settings} today={today} onOpenCalendar={onOpenCalendar} />}
+        {data.settings.pregnancyMode ? (
+          <section className="next-card card">
+            <p className="eyebrow">A GENTLE NOTE</p>
+            <h2>Keep following your care plan</h2>
+            <p>Pregnancy information here is general. Contact your clinician with questions about your health or pregnancy.</p>
+          </section>
+        ) : (
+          <section className="next-card card">
+            <div className="card-icon" aria-hidden="true">✦</div>
+            <p className="eyebrow">UP NEXT</p>
+            <h2>{nextEvent}</h2>
+            {insights.ovulationDate && (
+              <p>Calendar estimate for ovulation: <strong>{formatDate(insights.ovulationDate)}</strong></p>
+            )}
+            {insights.fertileWindowStart && (
+              <p>Estimated fertile window: {formatDate(insights.fertileWindowStart, { month: 'short', day: 'numeric' })}–{formatDate(insights.fertileWindowEnd, { month: 'short', day: 'numeric' })}</p>
+            )}
+            <p className="small-note">Timing varies. Estimates should not be used to avoid pregnancy.</p>
+          </section>
+        )}
       </div>
 
       <DailyLog
@@ -804,7 +909,7 @@ function CalendarPage({
   const canStartPeriod = selectedDate <= today && !openPeriod && !selectedDateHasPeriod
   const canEndPeriod = Boolean(openPeriod && selectedDate >= openPeriod.startDate && selectedDate <= today)
   const predictedPeriodDays = new Set(
-    insights.nextPeriodStart
+    !data.settings.pregnancyMode && insights.nextPeriodStart
       ? Array.from({ length: data.settings.periodLength }, (_, index) => addDays(insights.nextPeriodStart, index))
       : [],
   )
@@ -832,8 +937,8 @@ function CalendarPage({
               const log = data.logs.find(item => item.date === date)
               const hasFlowLog = Boolean(log && log.flow !== 'none')
               const isPredicted = !isActualPeriod && predictedPeriodDays.has(date)
-              const isFertile = isWithinRange(date, insights.fertileWindowStart, insights.fertileWindowEnd)
-              const isOvulation = date === insights.ovulationDate
+              const isFertile = !data.settings.pregnancyMode && isWithinRange(date, insights.fertileWindowStart, insights.fertileWindowEnd)
+              const isOvulation = !data.settings.pregnancyMode && date === insights.ovulationDate
               const classes = [
                 'calendar-day',
                 !inMonth && 'outside-month',
@@ -862,13 +967,21 @@ function CalendarPage({
               )
             })}
           </div>
-          <div className="calendar-legend">
+          {!data.settings.pregnancyMode ? (
+            <div className="calendar-legend">
             <span><i className="legend-dot actual" />Logged period</span>
             <span><i className="legend-dot predicted" />Estimate</span>
             <span><i className="legend-dot fertile" />Fertile window</span>
             <span><i className="legend-dot ovulation" />Ovulation estimate</span>
-          </div>
-          <p className="small-note">Estimates are based on your recorded dates and settings. They can be inaccurate, especially when cycles vary.</p>
+            </div>
+          ) : (
+            <div className="calendar-legend"><span><i className="legend-dot actual" />Logged period</span></div>
+          )}
+          <p className="small-note">
+            {data.settings.pregnancyMode
+              ? 'Cycle forecasts are paused during pregnancy tracking. Previously logged periods remain in your history.'
+              : 'Estimates are based on your recorded dates and settings. They can be inaccurate, especially when cycles vary.'}
+          </p>
         </section>
 
         <div className="selected-date-panel">
@@ -1108,7 +1221,19 @@ function InsightsPage({ data, insights, today, onRemovePeriod, onExportCsv, busy
         <StatCard label="Average cycle" value={insights.averageCycleLength ? `${insights.averageCycleLength} days` : 'Not enough data'} detail={cycleLengths.length ? `${cycleLengths.length} interval${cycleLengths.length === 1 ? '' : 's'} recorded` : 'Log two period starts'} />
         <StatCard label="Period starts" value={String(data.periods.length)} detail="Dates you have logged" />
         <StatCard label="Daily check-ins" value={String(loggedDays)} detail={`${loggedSymptoms} symptom selections saved`} />
-        <StatCard label="Next estimated start" value={insights.nextPeriodStart ? formatDate(insights.nextPeriodStart, { month: 'short', day: 'numeric' }) : 'Not available'} detail={insights.nextPeriodStart ? `${daysBetween(today, insights.nextPeriodStart)} days from today` : 'Log a period start'} />
+        <StatCard
+          label="Next estimated start"
+          value={data.settings.pregnancyMode
+            ? 'Paused'
+            : insights.nextPeriodStart
+              ? formatDate(insights.nextPeriodStart, { month: 'short', day: 'numeric' })
+              : 'Not available'}
+          detail={data.settings.pregnancyMode
+            ? 'Pregnancy tracking is on'
+            : insights.nextPeriodStart
+              ? `${daysBetween(today, insights.nextPeriodStart)} days from today`
+              : 'Log a period start'}
+        />
       </div>
 
       <section className="card history-card">
@@ -1241,8 +1366,13 @@ function SettingsPage({
   onToggleReminders,
   onToggleDailyReminders,
   onExport,
+  onImport,
   onErase,
 }) {
+  const hasCustomizedSettings = Object.keys(DEFAULT_SETTINGS).some(key =>
+    key !== 'id' && JSON.stringify(data.settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]),
+  )
+
   return (
     <div className="page-stack settings-layout">
       <section className="card settings-card">
@@ -1278,6 +1408,31 @@ function SettingsPage({
           </div>
           <button className="button button-primary" type="submit" disabled={busy}>Save cycle settings</button>
         </form>
+      </section>
+
+      <section className="card settings-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">OPTIONAL MODE</p><h2>Pregnancy tracking</h2></div>
+        </div>
+        <p>Use a due date provided by your clinician to show an estimated gestational age. This does not confirm pregnancy or replace prenatal care.</p>
+        <label className="toggle-row">
+          <span><strong>Turn on pregnancy tracking</strong><small>Cycle and fertility forecasts will be paused.</small></span>
+          <input
+            type="checkbox"
+            checked={Boolean(settingsDraft.pregnancyMode)}
+            onChange={event => onUpdateSettings(current => ({ ...current, pregnancyMode: event.target.checked }))}
+          />
+        </label>
+        <label className="pregnancy-date-field" htmlFor="pregnancy-due-date">
+          <span>Clinician-provided due date</span>
+          <input
+            id="pregnancy-due-date"
+            type="date"
+            value={settingsDraft.pregnancyDueDate || ''}
+            onChange={event => onUpdateSettings(current => ({ ...current, pregnancyDueDate: event.target.value || null }))}
+          />
+        </label>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={onSaveSettings}>Save pregnancy settings</button>
       </section>
 
       <section className="card settings-card">
@@ -1328,11 +1483,16 @@ function SettingsPage({
           <p><strong>Where it lives:</strong> This tracker stores records in IndexedDB in this browser on this device. Data is not sent to a server and does not sync to another device.</p>
           <p><strong>What is saved:</strong> Period start and end dates, daily flow, symptoms, mood, pain, sleep, activity, medication names, fertility observations, notes, cycle settings, and reminder preferences.</p>
           <p><strong>Keep a copy:</strong> JSON and CSV exports may contain sensitive health information. Store them privately and delete copies you no longer need.</p>
+          <p><strong>Restore:</strong> Importing a JSON backup replaces all current tracker data on this device after confirmation. Older unversioned Cycle Care exports are also supported.</p>
           <p><strong>Shared devices:</strong> Anyone who can use this browser profile may be able to view your entries.</p>
         </div>
         <div className="data-actions">
           <button className="button button-secondary" onClick={onExport}>Download my data (JSON)</button>
-          <button className="button button-danger" disabled={busy || (!data.periods.length && !data.logs.length)} onClick={onErase}>Delete all local data</button>
+          <label className="button button-secondary file-input-label">
+            Restore from JSON
+            <input type="file" accept=".json,application/json" disabled={busy} onChange={onImport} />
+          </label>
+          <button className="button button-danger" disabled={busy || (!data.periods.length && !data.logs.length && !hasCustomizedSettings)} onClick={onErase}>Delete all local data</button>
         </div>
       </section>
     </div>

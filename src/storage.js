@@ -1,4 +1,4 @@
-import { addDays } from './dateUtils.js'
+import { addDays, daysBetween, fromDateKey } from './dateUtils.js'
 
 const DATABASE_NAME = 'period-tracker'
 const DATABASE_VERSION = 1
@@ -18,6 +18,150 @@ export const DEFAULT_SETTINGS = {
   dailyReminderEnabled: false,
   dailyReminderTime: '20:00',
   lastDailyReminderDate: null,
+  pregnancyMode: false,
+  pregnancyDueDate: null,
+}
+
+const FLOW_VALUES = new Set(['none', 'spotting', 'light', 'medium', 'heavy'])
+const ACTIVITY_VALUES = new Set(['', 'rest', 'light_movement', 'exercise', 'other'])
+const MUCUS_VALUES = new Set(['', 'dry', 'sticky', 'creamy', 'watery', 'egg_white'])
+const MAX_BACKUP_PERIODS = 1000
+const MAX_BACKUP_LOGS = 10000
+
+function isValidDateKey(value) {
+  if (typeof value !== 'string') return false
+  try {
+    fromDateKey(value)
+    return true
+  } catch (error) {
+    if (error instanceof RangeError) return false
+    throw error
+  }
+}
+
+function validateBackupSettings(settings) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error('The backup settings are missing or invalid.')
+  }
+  const result = { ...DEFAULT_SETTINGS, ...settings, id: 'profile' }
+  if (!Number.isInteger(result.cycleLength) || result.cycleLength < 15 || result.cycleLength > 60) {
+    throw new Error('The backup contains an invalid cycle length.')
+  }
+  if (!Number.isInteger(result.periodLength) || result.periodLength < 1 || result.periodLength > 15) {
+    throw new Error('The backup contains an invalid period length.')
+  }
+  if (!Number.isInteger(result.reminderDaysBefore) || result.reminderDaysBefore < 0 || result.reminderDaysBefore > 7) {
+    throw new Error('The backup contains an invalid reminder lead time.')
+  }
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(result.reminderTime)
+    || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(result.dailyReminderTime)) {
+    throw new Error('The backup contains an invalid reminder time.')
+  }
+  if (typeof result.reminderEnabled !== 'boolean'
+    || typeof result.dailyReminderEnabled !== 'boolean'
+    || typeof result.pregnancyMode !== 'boolean') {
+    throw new Error('The backup contains invalid reminder or pregnancy settings.')
+  }
+  if (!Array.isArray(result.customSymptoms)
+    || result.customSymptoms.length > 20
+    || result.customSymptoms.some(symptom => typeof symptom !== 'string' || symptom.length > 40)) {
+    throw new Error('The backup contains invalid custom symptoms.')
+  }
+  if (result.pregnancyDueDate !== null && !isValidDateKey(result.pregnancyDueDate)) {
+    throw new Error('The backup contains an invalid pregnancy due date.')
+  }
+  if (result.pregnancyMode && !result.pregnancyDueDate) {
+    throw new Error('The backup enables pregnancy tracking without a due date.')
+  }
+  return result
+}
+
+function validateBackupPeriod(period) {
+  if (!period || typeof period !== 'object'
+    || !isValidDateKey(period.startDate)
+    || (period.endDate != null && !isValidDateKey(period.endDate))) {
+    throw new Error('The backup contains an invalid period record.')
+  }
+  const endDate = period.endDate ?? null
+  if (endDate && daysBetween(period.startDate, endDate) < 0) {
+    throw new Error('The backup contains a period end date before its start date.')
+  }
+  return { startDate: period.startDate, endDate }
+}
+
+function validateBackupLog(log) {
+  if (!log || typeof log !== 'object' || !isValidDateKey(log.date)) {
+    throw new Error('The backup contains an invalid daily log date.')
+  }
+  const flow = log.flow || 'none'
+  const mood = log.mood || ''
+  const symptoms = log.symptoms || []
+  const painLevel = log.painLevel ?? null
+  const activity = log.activity || ''
+  const sleepHours = log.sleepHours ?? null
+  const medications = log.medications || []
+  const cervicalMucus = log.cervicalMucus || ''
+  const basalTemperature = log.basalTemperature ?? null
+  const note = log.note || ''
+
+  if (!FLOW_VALUES.has(flow)
+    || typeof mood !== 'string' || mood.length > 40
+    || !Array.isArray(symptoms) || symptoms.length > 40
+    || symptoms.some(symptom => typeof symptom !== 'string' || symptom.length > 40)) {
+    throw new Error('The backup contains invalid flow, mood, or symptom data.')
+  }
+  if (painLevel !== null && (!Number.isInteger(painLevel) || painLevel < 0 || painLevel > 10)) {
+    throw new Error('The backup contains an invalid pain level.')
+  }
+  if (!ACTIVITY_VALUES.has(activity)
+    || (sleepHours !== null && (!Number.isFinite(sleepHours) || sleepHours < 0 || sleepHours > 24))
+    || !Array.isArray(medications) || medications.length > 100
+    || medications.some(medication => typeof medication !== 'string' || medication.length > 80)) {
+    throw new Error('The backup contains invalid activity, sleep, or medication data.')
+  }
+  if (!MUCUS_VALUES.has(cervicalMucus)
+    || (basalTemperature !== null && (!Number.isFinite(basalTemperature) || basalTemperature < 30 || basalTemperature > 45))
+    || typeof note !== 'string' || note.length > 1000) {
+    throw new Error('The backup contains invalid fertility observations or notes.')
+  }
+  return {
+    date: log.date,
+    flow,
+    mood,
+    symptoms,
+    painLevel,
+    activity,
+    sleepHours,
+    medications,
+    cervicalMucus,
+    basalTemperature,
+    note,
+  }
+}
+
+export function validateBackup(backup) {
+  if (!backup || typeof backup !== 'object' || Array.isArray(backup)) {
+    throw new Error('This file is not a valid Cycle Care backup.')
+  }
+  const version = backup.version === undefined ? 0 : backup.version
+  if (![0, 1].includes(version)
+    || (backup.version !== undefined && backup.format !== 'cycle-care-backup')
+    || (backup.version === 1 && backup.format !== 'cycle-care-backup')) {
+    throw new Error('This backup version is not supported.')
+  }
+  if (!Array.isArray(backup.periods) || backup.periods.length > MAX_BACKUP_PERIODS
+    || !Array.isArray(backup.dailyLogs) || backup.dailyLogs.length > MAX_BACKUP_LOGS) {
+    throw new Error('The backup contains too many or invalid records.')
+  }
+
+  const settings = validateBackupSettings(backup.settings)
+  const periods = backup.periods.map(validateBackupPeriod)
+  const logs = backup.dailyLogs.map(validateBackupLog)
+  if (new Set(periods.map(period => period.startDate)).size !== periods.length
+    || new Set(logs.map(log => log.date)).size !== logs.length) {
+    throw new Error('The backup contains duplicate dates.')
+  }
+  return { settings, periods, logs }
 }
 
 function openDatabase() {
@@ -199,6 +343,21 @@ export function endPeriod(endDate) {
 export function deletePeriod(startDate) {
   return transact(PERIODS_STORE, 'readwrite', transaction => {
     transaction.objectStore(PERIODS_STORE).delete(startDate)
+  })
+}
+
+export function restoreTrackerData(backup) {
+  const restored = validateBackup(backup)
+  return transact([SETTINGS_STORE, PERIODS_STORE, LOGS_STORE], 'readwrite', transaction => {
+    const settingsStore = transaction.objectStore(SETTINGS_STORE)
+    const periodsStore = transaction.objectStore(PERIODS_STORE)
+    const logsStore = transaction.objectStore(LOGS_STORE)
+    settingsStore.clear()
+    periodsStore.clear()
+    logsStore.clear()
+    settingsStore.put(restored.settings)
+    restored.periods.forEach(period => periodsStore.put(period))
+    restored.logs.forEach(log => logsStore.put(log))
   })
 }
 

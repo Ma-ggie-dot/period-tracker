@@ -9,6 +9,8 @@ A private, local-first period tracker built with React and Vite.
 - Date-specific flow, custom symptoms, mood, pain, sleep, activity, medication, fertility observations, and notes
 - Cycle history, comparisons, averages, and CSV reports
 - Optional period estimate and daily check-in browser reminders while the site is open
+- Optional pregnancy view based on a clinician-provided due date
+- Versioned JSON backup export and validated, replace-on-restore import
 - Original cycle-health information, JSON data export, and local data deletion
 
 ## Run locally
@@ -26,7 +28,9 @@ Period dates, daily logs, settings, and reminder preferences are stored in Index
 
 Browser reminders require notification permission and the tracker to remain open. They cannot run when the site is closed.
 
-Cycle and ovulation dates are estimates, not medical advice or contraception. Cycle health information in the app is general and does not replace care from a qualified health professional.
+Importing a JSON backup replaces all current local tracker records after confirmation. The importer validates the backup before writing it and supports older Cycle Care exports. Exported JSON and CSV files are plaintext and may contain sensitive health information; keep them private.
+
+Cycle, ovulation, and pregnancy week dates are estimates, not medical advice or contraception. Pregnancy tracking uses a due date entered by the user and pauses cycle forecasts. Cycle health information in the app is general and does not replace care from a qualified health professional.
 
 ## Deploy
 

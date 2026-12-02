@@ -33,6 +33,19 @@ export function daysBetween(startDate, endDate) {
   return Math.round((endUtc - startUtc) / 86_400_000)
 }
 
+export function getPregnancyProgress(dueDate, today = toDateKey(new Date())) {
+  const daysUntilDue = daysBetween(today, dueDate)
+  const gestationalDays = 280 - daysUntilDue
+  const estimatedDays = Math.max(0, gestationalDays)
+  return {
+    daysUntilDue,
+    gestationalDays,
+    weeks: Math.floor(estimatedDays / 7),
+    days: estimatedDays % 7,
+    notStarted: gestationalDays < 0,
+  }
+}
+
 export function formatDate(dateKey, options = { month: 'long', day: 'numeric', year: 'numeric' }) {
   return fromDateKey(dateKey).toLocaleDateString(undefined, options)
 }

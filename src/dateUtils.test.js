@@ -6,6 +6,7 @@ import {
   fromDateKey,
   getCalendarDays,
   getCycleInsights,
+  getPregnancyProgress,
   toDateKey,
 } from './dateUtils.js'
 
@@ -42,4 +43,17 @@ test('cycle estimates use recorded history and provide no prediction without a s
   assert.equal(insights.cycleDay, 13)
   assert.equal(insights.nextPeriodStart, '2026-11-26')
   assert.equal(insights.ovulationDate, '2026-11-12')
+})
+
+test('pregnancy progress estimates gestational age from a due date', () => {
+  const progress = getPregnancyProgress('2026-12-29', '2026-12-01')
+  assert.equal(progress.daysUntilDue, 28)
+  assert.equal(progress.weeks, 36)
+  assert.equal(progress.days, 0)
+  assert.equal(progress.notStarted, false)
+
+  const future = getPregnancyProgress('2027-10-08', '2026-12-01')
+  assert.equal(future.notStarted, true)
+  assert.equal(future.weeks, 0)
+  assert.throws(() => getPregnancyProgress('2026-02-30', '2026-12-01'), RangeError)
 })

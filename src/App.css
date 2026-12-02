@@ -189,6 +189,12 @@
     #fff;
 }
 
+.pregnancy-summary { display: flex; min-height: 100%; flex-direction: column; justify-content: center; padding: 27px 28px; }
+.pregnancy-summary h2 { margin: 0; color: #302830; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(22px, 2.4vw, 29px); font-weight: 500; }
+.pregnancy-summary > p:not(.eyebrow) { margin: 10px 0 0; color: #776e77; font-size: 12px; line-height: 1.55; }
+.pregnancy-summary .pregnancy-age { margin-top: 11px; color: #a93562; font-family: Georgia, serif; font-size: 24px; font-weight: 500; }
+.pregnancy-summary .small-note { margin-top: 14px; }
+
 .cycle-summary-main {
   display: grid;
   grid-template-columns: minmax(145px, 0.68fr) minmax(0, 1.32fr);
@@ -302,6 +308,7 @@
 .daily-log input:not([type="checkbox"]),
 .settings-card input[type="number"],
 .settings-card input[type="time"],
+.settings-card input[type="date"],
 .settings-card textarea {
   width: 100%;
   min-height: 42px;
@@ -547,6 +554,11 @@ td { padding: 13px 12px; border-top: 1px solid #f1ecee; color: #625962; font-siz
 .settings-fields label { display: grid; align-content: start; gap: 8px; color: #554b54; font-size: 11px; font-weight: 700; }
 .settings-fields label small { color: #9a9098; font-size: 10px; font-weight: 400; line-height: 1.5; }
 .settings-fields .wide-field { grid-column: 1 / -1; }
+.pregnancy-date-field { display: grid; max-width: 320px; gap: 8px; margin: 16px 0; color: #554b54; font-size: 11px; font-weight: 700; }
+.file-input-label { position: relative; overflow: hidden; }
+.file-input-label input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.file-input-label input[type="file"]:disabled { cursor: not-allowed; }
+.file-input-label:focus-within { outline: 2px solid rgba(185, 71, 111, 0.3); outline-offset: 2px; }
 .input-with-unit { display: flex; align-items: center; gap: 9px; }
 .input-with-unit input { max-width: 130px; }
 .input-with-unit > span { color: #938a92; font-size: 11px; font-weight: 400; }
