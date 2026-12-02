@@ -1,9 +1,9 @@
-create table public.cycle_settings (
+create table if not exists public.cycle_settings (
   user_id uuid primary key references auth.users (id) on delete cascade,
   payload jsonb not null
 );
 
-create table public.periods (
+create table if not exists public.periods (
   user_id uuid not null references auth.users (id) on delete cascade,
   start_date date not null,
   end_date date,
@@ -11,7 +11,7 @@ create table public.periods (
   check (end_date is null or end_date >= start_date)
 );
 
-create table public.daily_logs (
+create table if not exists public.daily_logs (
   user_id uuid not null references auth.users (id) on delete cascade,
   log_date date not null,
   payload jsonb not null,
@@ -22,16 +22,19 @@ alter table public.cycle_settings enable row level security;
 alter table public.periods enable row level security;
 alter table public.daily_logs enable row level security;
 
+drop policy if exists "Users manage their own cycle settings" on public.cycle_settings;
 create policy "Users manage their own cycle settings"
   on public.cycle_settings for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
+drop policy if exists "Users manage their own periods" on public.periods;
 create policy "Users manage their own periods"
   on public.periods for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
+drop policy if exists "Users manage their own daily logs" on public.daily_logs;
 create policy "Users manage their own daily logs"
   on public.daily_logs for all to authenticated
   using ((select auth.uid()) = user_id)
